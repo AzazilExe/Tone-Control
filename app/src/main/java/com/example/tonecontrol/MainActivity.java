@@ -105,10 +105,7 @@ public class MainActivity extends Activity {
         super.onStop();
         if (!openingPresets && !isChangingConfigurations()) {
             finishAffinity();
-            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
-                    () -> android.os.Process.killProcess(android.os.Process.myPid()),
-                    150
-            );
+            android.os.Process.killProcess(android.os.Process.myPid());
         }
     }
 
