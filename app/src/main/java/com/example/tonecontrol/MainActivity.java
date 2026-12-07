@@ -99,6 +99,25 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_UI_HIDDEN) {
+            System.gc();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        btnChannelL = null;
+        btnChannelLR = null;
+        btnChannelR = null;
+        textSelectedPreset = null;
+        for (int i = 0; i < BAND_COUNT; i++) bandRows[i] = null;
+        super.onDestroy();
+        System.gc();
+    }
+
+    @Override
     protected void onPause() {
         super.onPause();
         SharedPreferences.Editor ed = prefs.edit();
