@@ -58,7 +58,7 @@
                 android:background="@drawable/bg_channel_item_active"
                 android:gravity="center"
                 android:text="LR"
-                android:textColor="#B9C5EF"
+                android:textColor="#2F3146"
                 android:textSize="12sp"
                 android:textStyle="bold" />
 

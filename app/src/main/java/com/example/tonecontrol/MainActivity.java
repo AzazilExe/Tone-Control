@@ -298,7 +298,7 @@ public class MainActivity extends Activity {
     private void styleChannelChip(TextView chip, boolean active) {
         if (active) {
             chip.setBackgroundResource(R.drawable.bg_channel_item_active);
-            chip.setTextColor(0xFFB9C5EF);
+            chip.setTextColor(0xFF2F3146);
         } else {
             chip.setBackground(null);
             chip.setTextColor(0xFF8E93A4);
