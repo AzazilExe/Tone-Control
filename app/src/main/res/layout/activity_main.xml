@@ -33,17 +33,45 @@
             android:textColor="@color/text_primary"
             android:textSize="21sp" />
 
-        <TextView
-            android:id="@+id/btn_channel_cycle"
+        <LinearLayout
             android:layout_width="wrap_content"
-            android:layout_height="32dp"
-            android:background="@drawable/bg_pill_active"
-            android:gravity="center"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:text="@string/channel_short_both"
-            android:textColor="@color/text_pill_active"
-            android:textSize="12sp" />
+            android:layout_height="44dp"
+            android:background="@drawable/bg_channel_pill"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="4dp">
+
+            <TextView
+                android:id="@+id/btn_channel_left"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:gravity="center"
+                android:text="L"
+                android:textColor="#8E93A4"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btn_channel_both"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="@drawable/bg_channel_item_active"
+                android:gravity="center"
+                android:text="LR"
+                android:textColor="#B9C5EF"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btn_channel_right"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:gravity="center"
+                android:text="R"
+                android:textColor="#8E93A4"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
     </LinearLayout>
 
     <ScrollView

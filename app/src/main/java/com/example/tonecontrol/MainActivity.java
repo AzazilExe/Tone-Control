@@ -80,7 +80,9 @@ public class MainActivity extends Activity {
     public static final int MIN_CEILING_DB = -16;
     public static final int MAX_CEILING_DB = 0;
 
-    private TextView btnChannelCycle;
+    private TextView btnChannelLeft;
+    private TextView btnChannelBoth;
+    private TextView btnChannelRight;
     private TextView textSelectedPreset;
     private Button btnResetGains;
 
@@ -119,7 +121,9 @@ public class MainActivity extends Activity {
         ImageButton btnBack = findViewById(R.id.btn_main_back);
         btnBack.setOnClickListener(v -> finish());
 
-        btnChannelCycle = findViewById(R.id.btn_channel_cycle);
+        btnChannelLeft = findViewById(R.id.btn_channel_left);
+        btnChannelBoth = findViewById(R.id.btn_channel_both);
+        btnChannelRight = findViewById(R.id.btn_channel_right);
         textSelectedPreset = findViewById(R.id.text_selected_preset);
         View cardPreset = findViewById(R.id.card_preset_selector);
         cardPreset.setOnClickListener(v -> startActivity(new Intent(this, PresetActivity.class)));
@@ -272,21 +276,32 @@ public class MainActivity extends Activity {
     private void setupChannelControls() {
         currentChannelMode = prefs.getInt(KEY_SELECTED_CHANNEL_MODE, CHANNEL_MODE_BOTH);
         updateChannelButtonText();
-        btnChannelCycle.setOnClickListener(v -> {
-            currentChannelMode = (currentChannelMode + 1) % 3;
-            prefs.edit().putInt(KEY_SELECTED_CHANNEL_MODE, currentChannelMode).apply();
-            updateChannelButtonText();
-            refreshUiForCurrentChannel();
-        });
+        btnChannelLeft.setOnClickListener(v -> selectChannelMode(CHANNEL_MODE_LEFT));
+        btnChannelBoth.setOnClickListener(v -> selectChannelMode(CHANNEL_MODE_BOTH));
+        btnChannelRight.setOnClickListener(v -> selectChannelMode(CHANNEL_MODE_RIGHT));
+    }
+
+    private void selectChannelMode(int mode) {
+        if (currentChannelMode == mode) return;
+        currentChannelMode = mode;
+        prefs.edit().putInt(KEY_SELECTED_CHANNEL_MODE, currentChannelMode).commit();
+        updateChannelButtonText();
+        refreshUiForCurrentChannel();
     }
 
     private void updateChannelButtonText() {
-        if (currentChannelMode == CHANNEL_MODE_LEFT) {
-            btnChannelCycle.setText(R.string.channel_short_left);
-        } else if (currentChannelMode == CHANNEL_MODE_RIGHT) {
-            btnChannelCycle.setText(R.string.channel_short_right);
+        styleChannelChip(btnChannelLeft, currentChannelMode == CHANNEL_MODE_LEFT);
+        styleChannelChip(btnChannelBoth, currentChannelMode == CHANNEL_MODE_BOTH);
+        styleChannelChip(btnChannelRight, currentChannelMode == CHANNEL_MODE_RIGHT);
+    }
+
+    private void styleChannelChip(TextView chip, boolean active) {
+        if (active) {
+            chip.setBackgroundResource(R.drawable.bg_channel_item_active);
+            chip.setTextColor(0xFFB9C5EF);
         } else {
-            btnChannelCycle.setText(R.string.channel_short_both);
+            chip.setBackground(null);
+            chip.setTextColor(0xFF8E93A4);
         }
     }
 

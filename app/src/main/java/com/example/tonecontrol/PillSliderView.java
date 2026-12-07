@@ -22,11 +22,13 @@ public class PillSliderView extends View {
     private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint activePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint thumbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF trackRect = new RectF();
+    private final Paint dotInactivePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint dotActivePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF activeRect = new RectF();
-    private final RectF thumbRect = new RectF();
-    private final Path clipPath = new Path();
+    private final RectF inactiveRect = new RectF();
+    private final RectF thumbRect = new Paint().getFontMetrics() == null ? new RectF() : new RectF();
+    private final Path activePath = new Path();
+    private final Path inactivePath = new Path();
 
     private float density;
     private OnValueChangeListener listener;
@@ -48,10 +50,11 @@ public class PillSliderView extends View {
 
     private void init() {
         density = getResources().getDisplayMetrics().density;
-        trackPaint.setColor(0xFF1E1E28);
+        trackPaint.setColor(0xFF1A1C23);
         activePaint.setColor(0xFFB7C6ED);
-        thumbPaint.setColor(0xFFDCE2F7);
-        dotPaint.setColor(0xFF9EA3B5);
+        thumbPaint.setColor(0xFFB7C6EF);
+        dotInactivePaint.setColor(0xFF7D8292);
+        dotActivePaint.setColor(0xFF23262F);
     }
 
     public void setRange(int min, int max) {
@@ -107,16 +110,17 @@ public class PillSliderView extends View {
         if (w <= 0 || h <= 0) return;
 
         float padH = 8 * density;
-        float trackHeight = 22 * density;
+        float trackHeight = 15 * density;
         float trackTop = (h - trackHeight) / 2f;
         float trackBottom = trackTop + trackHeight;
         float trackLeft = padH;
         float trackRight = w - padH;
-        float trackRadius = trackHeight / 2f;
+        float outerRadius = trackHeight / 2f;
+        float innerRadius = 3 * density;
 
         float thumbWidth = 4 * density;
         float thumbHeight = 34 * density;
-        float thumbGap = 4 * density;
+        float thumbGap = 4.5f * density;
 
         float fraction = (float) (currentValue - minValue) / (float) (maxValue - minValue);
         fraction = Math.max(0f, Math.min(1f, fraction));
@@ -125,28 +129,53 @@ public class PillSliderView extends View {
         float usableRight = trackRight - thumbWidth / 2f - 2 * density;
         float thumbCenterX = usableLeft + fraction * Math.max(1f, usableRight - usableLeft);
 
-        // Background track
-        trackRect.set(trackLeft, trackTop, trackRight, trackBottom);
-        canvas.drawRoundRect(trackRect, trackRadius, trackRadius, trackPaint);
+        float gapLeft = thumbCenterX - thumbWidth / 2f - thumbGap;
+        float gapRight = thumbCenterX + thumbWidth / 2f + thumbGap;
 
-        // Active track clipped to rounded track shape, stopping cleanly before thumb
-        float activeEnd = Math.max(trackLeft, thumbCenterX - thumbWidth / 2f - thumbGap);
-        if (activeEnd > trackLeft + 2 * density) {
-            canvas.save();
-            clipPath.reset();
-            clipPath.addRoundRect(trackRect, trackRadius, trackRadius, Path.Direction.CW);
-            canvas.clipPath(clipPath);
-            float activeRadius = 4 * density;
-            activeRect.set(trackLeft, trackTop, activeEnd, trackBottom);
-            canvas.drawRoundRect(activeRect, activeRadius, activeRadius, activePaint);
-            canvas.restore();
+        // Active track (left of thumb)
+        if (gapLeft > trackLeft + 4 * density) {
+            activeRect.set(trackLeft, trackTop, gapLeft, trackBottom);
+            activePath.reset();
+            float[] radii = new float[]{
+                    outerRadius, outerRadius,
+                    innerRadius, innerRadius,
+                    innerRadius, innerRadius,
+                    outerRadius, outerRadius
+            };
+            activePath.addRoundRect(activeRect, radii, Path.Direction.CW);
+            canvas.drawPath(activePath, activePaint);
         }
 
-        // Subtle end dot on right side if thumb is not covering it
-        float dotX = trackRight - 8 * density;
+        // Inactive track (right of thumb)
+        if (gapRight < trackRight - 4 * density) {
+            inactiveRect.set(gapRight, trackTop, trackRight, trackBottom);
+            inactivePath.reset();
+            float[] radii = new float[]{
+                    innerRadius, innerRadius,
+                    outerRadius, outerRadius,
+                    outerRadius, outerRadius,
+                    innerRadius, innerRadius
+            };
+            inactivePath.addRoundRect(inactiveRect, radii, Path.Direction.CW);
+            canvas.drawPath(inactivePath, trackPaint);
+        }
+
+        // Step dots along the track (every 8 dB: 5 dots for [-16..16], 3 dots for [-16..0])
+        int spanDb = maxValue - minValue;
+        int tickCount = (spanDb >= 32) ? 5 : 3;
+        float dotRadius = 1.8f * density;
         float dotY = h / 2f;
-        if (thumbCenterX + thumbWidth / 2f + 5 * density < dotX) {
-            canvas.drawCircle(dotX, dotY, 2 * density, dotPaint);
+        float dotMargin = outerRadius;
+        float dotSpan = Math.max(1f, (trackRight - dotMargin) - (trackLeft + dotMargin));
+
+        for (int i = 0; i < tickCount; i++) {
+            float t = (float) i / (float) (tickCount - 1);
+            float dotX = (trackLeft + dotMargin) + t * dotSpan;
+            if (dotX < gapLeft - 2 * density) {
+                canvas.drawCircle(dotX, dotY, dotRadius, dotActivePaint);
+            } else if (dotX > gapRight + 2 * density) {
+                canvas.drawCircle(dotX, dotY, dotRadius, dotInactivePaint);
+            }
         }
 
         // Vertical pill thumb
