@@ -5,7 +5,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
-import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -18,7 +17,6 @@ import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.ImageView;
@@ -216,22 +214,8 @@ public class MainActivity extends Activity {
 
         content.addView(Ui.space(this, 14));
 
-        // Panel 2: Tone Control (5 bands)
+        // Panel 2: 5-Band EQ
         LinearLayout eqCard = makeCard();
-        LinearLayout eqHdr = new LinearLayout(this);
-        eqHdr.setGravity(Gravity.CENTER_VERTICAL);
-        TextView eqTitle = new TextView(this);
-        eqTitle.setText("Tone Control");
-        eqTitle.setTextColor(Ui.TEXT_PRI);
-        eqTitle.setTextSize(18f);
-        eqHdr.addView(eqTitle, Ui.lp(0, -2, 1f));
-        TextView eqGainLbl = new TextView(this);
-        eqGainLbl.setText("Gain");
-        eqGainLbl.setTextColor(Ui.TEXT_SEC);
-        eqGainLbl.setTextSize(12f);
-        eqHdr.addView(eqGainLbl);
-        eqCard.addView(eqHdr);
-        eqCard.addView(Ui.space(this, 14));
 
         for (int b = 0; b < BAND_COUNT; b++) {
             if (b > 0) eqCard.addView(Ui.space(this, 12));
@@ -246,23 +230,7 @@ public class MainActivity extends Activity {
         }
         content.addView(eqCard, Ui.lp(-1, -2));
 
-        content.addView(Ui.space(this, 14));
 
-        // Reset gains button
-        Button btnReset = new Button(this);
-        btnReset.setBackground(Ui.outline(this, Ui.STROKE_OUT, 1f, 24f));
-        btnReset.setText("Reset gains");
-        btnReset.setAllCaps(false);
-        btnReset.setTextColor(Ui.TEXT_PRI);
-        btnReset.setTextSize(14f);
-        Drawable resetIc = Ui.icon(Ui.IC_RESET, Ui.TEXT_PRI);
-        int icSz = Ui.dp(this, 18);
-        resetIc.setBounds(0, 0, icSz, icSz);
-        btnReset.setCompoundDrawables(resetIc, null, null, null);
-        btnReset.setCompoundDrawablePadding(Ui.dp(this, 8));
-        btnReset.setPadding(Ui.dp(this, 24), 0, Ui.dp(this, 24), 0);
-        btnReset.setOnClickListener(v -> resetAllGains());
-        content.addView(btnReset, Ui.lp(-1, Ui.dp(this, 46)));
 
         scroll.addView(content, new ViewGroup.LayoutParams(-1, -2));
         root.addView(scroll, Ui.lp(-1, 0, 1f));
@@ -457,30 +425,6 @@ public class MainActivity extends Activity {
         int tc = active ? Ui.TEXT_PILL_ACT : Ui.TEXT_SEC;
         h.edit.setTextColor(tc);
         h.unit.setTextColor(tc);
-    }
-
-    private void resetAllGains() {
-        SharedPreferences.Editor ed = prefs.edit();
-        for (int b = 0; b < BAND_COUNT; b++) {
-            writeBand(ed, b, 0);
-            setRowUi(bandRows[b], 0, true);
-        }
-        writeMasterGain(ed, 0);
-        writeCeiling(ed, 0);
-        if (currentChannelMode == CHANNEL_MODE_LEFT) {
-            ed.putString(KEY_SELECTED_PRESET_LEFT, "Neutral");
-        } else if (currentChannelMode == CHANNEL_MODE_RIGHT) {
-            ed.putString(KEY_SELECTED_PRESET_RIGHT, "Neutral");
-        } else {
-            ed.putString(KEY_SELECTED_PRESET_BOTH, "Neutral");
-            ed.putString(KEY_SELECTED_PRESET_LEFT, "Neutral");
-            ed.putString(KEY_SELECTED_PRESET_RIGHT, "Neutral");
-        }
-        ed.commit();
-        setRowUi(gainRow, 0, true);
-        setRowUi(thresholdRow, 0, true);
-        textSelectedPreset.setText("Neutral");
-        applyAndEnsureBackgroundService();
     }
 
     private void writeBand(SharedPreferences.Editor ed, int b, int v) {

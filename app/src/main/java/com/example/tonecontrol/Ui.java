@@ -32,12 +32,10 @@ final class Ui {
     static final int TEXT_CH_OFF = 0xFF8E93A4;
     static final int TEXT_PILL_ACT = 0xFFD9E2FF;
     static final int TEXT_DANGER = 0xFFE58B88;
-    static final int STROKE_OUT = 0xFF353846;
 
     static final int IC_BACK = 0;
     static final int IC_EQ_BARS = 1;
     static final int IC_CHEVRON = 2;
-    static final int IC_RESET = 3;
     static final int IC_PRESET_BARS = 4;
     static final int IC_MORE = 5;
     static final int IC_CHECK = 6;
@@ -130,20 +128,7 @@ final class Ui {
                     path.lineTo(15, 12);
                     path.lineTo(9, 18);
                     canvas.drawPath(path, p);
-                } else if (type == IC_RESET) {
-                    p.setStyle(Paint.Style.STROKE);
-                    p.setStrokeWidth(2f);
-                    p.setStrokeCap(Paint.Cap.ROUND);
-                    path.reset();
-                    path.addArc(5, 5, 19, 19, -90, 270);
-                    canvas.drawPath(path, p);
-                    p.setStyle(Paint.Style.FILL);
-                    path.reset();
-                    path.moveTo(12, 2);
-                    path.lineTo(8, 5.5f);
-                    path.lineTo(12, 9);
-                    path.close();
-                    canvas.drawPath(path, p);
+
                 } else if (type == IC_PRESET_BARS) {
                     p.setStyle(Paint.Style.FILL);
                     canvas.drawRect(4, 9, 20, 11, p);
