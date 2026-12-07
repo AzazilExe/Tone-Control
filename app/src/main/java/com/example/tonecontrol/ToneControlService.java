@@ -232,6 +232,10 @@ public class ToneControlService extends Service {
             gainsR[i] = MainActivity.clampDb(prefs.getInt(MainActivity.BAND_KEYS_RIGHT[i], fallback));
         }
 
+        int fallbackMasterGain = MainActivity.clampDb(prefs.getInt(MainActivity.KEY_MASTER_GAIN_DB, 0));
+        int masterGainL = MainActivity.clampDb(prefs.getInt(MainActivity.KEY_MASTER_GAIN_DB_LEFT, fallbackMasterGain));
+        int masterGainR = MainActivity.clampDb(prefs.getInt(MainActivity.KEY_MASTER_GAIN_DB_RIGHT, fallbackMasterGain));
+
         boolean fallbackCeilingEnabled = prefs.getBoolean(MainActivity.KEY_CEILING_ENABLED, false);
         boolean ceilingEnabledL = prefs.getBoolean(MainActivity.KEY_CEILING_ENABLED_LEFT, fallbackCeilingEnabled);
         boolean ceilingEnabledR = prefs.getBoolean(MainActivity.KEY_CEILING_ENABLED_RIGHT, fallbackCeilingEnabled);
@@ -240,12 +244,23 @@ public class ToneControlService extends Service {
         int ceilingDbL = MainActivity.clampCeilingDb(prefs.getInt(MainActivity.KEY_CEILING_DB_LEFT, fallbackCeilingDb));
         int ceilingDbR = MainActivity.clampCeilingDb(prefs.getInt(MainActivity.KEY_CEILING_DB_RIGHT, fallbackCeilingDb));
 
-        applyToneToAllSessions(gainsL, gainsR, ceilingEnabledL, ceilingDbL, ceilingEnabledR, ceilingDbR);
+        applyToneToAllSessions(
+                gainsL,
+                gainsR,
+                masterGainL,
+                masterGainR,
+                ceilingEnabledL,
+                ceilingDbL,
+                ceilingEnabledR,
+                ceilingDbR
+        );
     }
 
     private static void applyToneToAllSessions(
             int[] gainsL,
             int[] gainsR,
+            int masterGainL,
+            int masterGainR,
             boolean ceilingEnabledL,
             int ceilingDbL,
             boolean ceilingEnabledR,
@@ -258,6 +273,16 @@ public class ToneControlService extends Service {
                     try {
                         dp.setEnabled(true);
                         int chCount = dp.getChannelCount();
+
+                        float clampedMasterL = (float) MainActivity.clampDb(masterGainL);
+                        float clampedMasterR = (float) MainActivity.clampDb(masterGainR);
+                        if (chCount >= STEREO_CHANNELS) {
+                            dp.setInputGainbyChannel(CHANNEL_LEFT_INDEX, clampedMasterL);
+                            dp.setInputGainbyChannel(CHANNEL_RIGHT_INDEX, clampedMasterR);
+                        } else {
+                            dp.setInputGainAllChannelsTo((clampedMasterL + clampedMasterR) / 2.0f);
+                        }
+
                         for (int i = 0; i < MainActivity.BAND_COUNT; i++) {
                             float cutoff = MainActivity.BAND_CUTOFF_HZ[i];
                             float clampedGainL = (float) MainActivity.clampDb(gainsL[i]);
@@ -323,6 +348,7 @@ public class ToneControlService extends Service {
             }
         }
 
+        int avgMasterDb = Math.round((masterGainL + masterGainR) / 2.0f);
         for (int s = 0; s < eqSessions.size(); s++) {
             Equalizer eq = eqSessions.valueAt(s);
             if (eq != null) {
@@ -334,9 +360,8 @@ public class ToneControlService extends Service {
                         int centerFreqMilliHz = eq.getCenterFreq(b);
                         float centerHz = centerFreqMilliHz / 1000.0f;
                         int mappedIdx = mapFreqToBandIndex(centerHz);
-                        int avgDb = Math.round((gainsL[mappedIdx] + gainsR[mappedIdx]) / 2.0f);
-                        int clampedDb = MainActivity.clampDb(avgDb);
-                        short targetMb = (short) Math.max(range[0], Math.min(range[1], clampedDb * 100));
+                        int avgDb = Math.round((gainsL[mappedIdx] + gainsR[mappedIdx]) / 2.0f) + avgMasterDb;
+                        short targetMb = (short) Math.max(range[0], Math.min(range[1], avgDb * 100));
                         eq.setBandLevel(b, targetMb);
                     }
                 } catch (Exception ignored) {}

@@ -14,6 +14,7 @@ import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
@@ -21,7 +22,6 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
-import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -41,6 +41,10 @@ public class MainActivity extends Activity {
     public static final String KEY_SELECTED_PRESET_LEFT = "selected_preset_5band_name_l";
     public static final String KEY_SELECTED_PRESET_RIGHT = "selected_preset_5band_name_r";
     public static final String KEY_SELECTED_CHANNEL_MODE = "selected_channel_mode";
+
+    public static final String KEY_MASTER_GAIN_DB = "master_gain_db";
+    public static final String KEY_MASTER_GAIN_DB_LEFT = "master_gain_db_l";
+    public static final String KEY_MASTER_GAIN_DB_RIGHT = "master_gain_db_r";
 
     public static final String KEY_CEILING_ENABLED = "ceiling_enabled";
     public static final String KEY_CEILING_ENABLED_LEFT = "ceiling_enabled_l";
@@ -88,13 +92,9 @@ public class MainActivity extends Activity {
 
     public static final int MIN_DB = -16;
     public static final int MAX_DB = 16;
-    public static final int OFFSET = 16; // Maps [-16..16] dB to SeekBar [0..32]
-    public static final int SEEK_MAX = MAX_DB - MIN_DB; // 32
 
-    public static final int MIN_CEILING_DB = -24;
+    public static final int MIN_CEILING_DB = -16;
     public static final int MAX_CEILING_DB = 0;
-    public static final int CEILING_OFFSET = 24; // Maps [-24..0] dB to SeekBar [0..24]
-    public static final int CEILING_SEEK_MAX = MAX_CEILING_DB - MIN_CEILING_DB; // 24
 
     private RadioGroup radioGroupChannel;
     private RadioButton radioChannelBoth;
@@ -104,15 +104,20 @@ public class MainActivity extends Activity {
     private Spinner spinnerPresets;
     private Button btnSaveTemplate;
     private Button btnDeleteTemplate;
+    private Button btnResetGains;
 
-    private final SeekBar[] seekBars = new SeekBar[BAND_COUNT];
-    private final EditText[] editTexts = new EditText[BAND_COUNT];
-    private final boolean[] isUpdatingBand = new boolean[BAND_COUNT];
+    private PillSliderView sliderMasterGain;
+    private EditText editMasterGainDb;
+    private boolean isUpdatingMasterGain = false;
 
     private Switch switchCeilingEnabled;
-    private SeekBar seekCeiling;
+    private PillSliderView sliderCeiling;
     private EditText editCeilingDb;
     private boolean isUpdatingCeiling = false;
+
+    private final PillSliderView[] seekBars = new PillSliderView[BAND_COUNT];
+    private final EditText[] editTexts = new EditText[BAND_COUNT];
+    private final boolean[] isUpdatingBand = new boolean[BAND_COUNT];
 
     private boolean isApplyingPreset = false;
     private boolean isSwitchingChannel = false;
@@ -155,6 +160,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            getWindow().setStatusBarColor(0xFF121318);
+            getWindow().setNavigationBarColor(0xFF121318);
+        }
         setContentView(R.layout.activity_main);
 
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
@@ -167,6 +176,16 @@ public class MainActivity extends Activity {
         spinnerPresets = findViewById(R.id.spinner_presets);
         btnSaveTemplate = findViewById(R.id.btn_save_template);
         btnDeleteTemplate = findViewById(R.id.btn_delete_template);
+        btnResetGains = findViewById(R.id.btn_reset_gains);
+
+        sliderMasterGain = findViewById(R.id.slider_master_gain);
+        sliderMasterGain.setRange(MIN_DB, MAX_DB);
+        editMasterGainDb = findViewById(R.id.edit_master_gain_db);
+
+        switchCeilingEnabled = findViewById(R.id.switch_ceiling_enabled);
+        sliderCeiling = findViewById(R.id.slider_ceiling);
+        sliderCeiling.setRange(MIN_CEILING_DB, MAX_CEILING_DB);
+        editCeilingDb = findViewById(R.id.edit_ceiling_db);
 
         int[] seekIds = new int[]{
                 R.id.seek_lowest,
@@ -186,21 +205,18 @@ public class MainActivity extends Activity {
 
         for (int i = 0; i < BAND_COUNT; i++) {
             seekBars[i] = findViewById(seekIds[i]);
-            seekBars[i].setMax(SEEK_MAX);
+            seekBars[i].setRange(MIN_DB, MAX_DB);
             editTexts[i] = findViewById(editIds[i]);
         }
-
-        switchCeilingEnabled = findViewById(R.id.switch_ceiling_enabled);
-        seekCeiling = findViewById(R.id.seek_ceiling);
-        seekCeiling.setMax(CEILING_SEEK_MAX);
-        editCeilingDb = findViewById(R.id.edit_ceiling_db);
 
         ensureChannelPrefsInitialized();
         loadTemplates();
         setupChannelControls();
         setupPresetControls();
-        setupBandControls();
+        setupMasterGainControls();
         setupCeilingControls();
+        setupBandControls();
+        setupResetControl();
         restoreSavedValues();
         requestBatteryOptimizationExemptionIfNeeded();
         applyAndEnsureBackgroundService();
@@ -220,6 +236,17 @@ public class MainActivity extends Activity {
                 changed = true;
             }
         }
+
+        int baseMasterGain = clampDb(prefs.getInt(KEY_MASTER_GAIN_DB, 0));
+        if (!prefs.contains(KEY_MASTER_GAIN_DB_LEFT)) {
+            editor.putInt(KEY_MASTER_GAIN_DB_LEFT, baseMasterGain);
+            changed = true;
+        }
+        if (!prefs.contains(KEY_MASTER_GAIN_DB_RIGHT)) {
+            editor.putInt(KEY_MASTER_GAIN_DB_RIGHT, baseMasterGain);
+            changed = true;
+        }
+
         boolean baseCeilingEnabled = prefs.getBoolean(KEY_CEILING_ENABLED, false);
         if (!prefs.contains(KEY_CEILING_ENABLED_LEFT)) {
             editor.putBoolean(KEY_CEILING_ENABLED_LEFT, baseCeilingEnabled);
@@ -229,6 +256,7 @@ public class MainActivity extends Activity {
             editor.putBoolean(KEY_CEILING_ENABLED_RIGHT, baseCeilingEnabled);
             changed = true;
         }
+
         int baseCeilingDb = clampCeilingDb(prefs.getInt(KEY_CEILING_DB, 0));
         if (!prefs.contains(KEY_CEILING_DB_LEFT)) {
             editor.putInt(KEY_CEILING_DB_LEFT, baseCeilingDb);
@@ -238,6 +266,7 @@ public class MainActivity extends Activity {
             editor.putInt(KEY_CEILING_DB_RIGHT, baseCeilingDb);
             changed = true;
         }
+
         if (changed) {
             editor.apply();
         }
@@ -293,6 +322,18 @@ public class MainActivity extends Activity {
         }
     }
 
+    private int getSavedMasterGainForCurrentMode() {
+        int fallback = clampDb(prefs.getInt(KEY_MASTER_GAIN_DB, 0));
+        if (currentChannelMode == CHANNEL_MODE_LEFT) {
+            return clampDb(prefs.getInt(KEY_MASTER_GAIN_DB_LEFT, fallback));
+        } else if (currentChannelMode == CHANNEL_MODE_RIGHT) {
+            return clampDb(prefs.getInt(KEY_MASTER_GAIN_DB_RIGHT, fallback));
+        } else {
+            int left = clampDb(prefs.getInt(KEY_MASTER_GAIN_DB_LEFT, fallback));
+            return clampDb(prefs.getInt(KEY_MASTER_GAIN_DB, left));
+        }
+    }
+
     private boolean getSavedCeilingEnabledForCurrentMode() {
         boolean fallback = prefs.getBoolean(KEY_CEILING_ENABLED, false);
         if (currentChannelMode == CHANNEL_MODE_LEFT) {
@@ -333,25 +374,33 @@ public class MainActivity extends Activity {
         spinnerPresets.setSelection(presetIdx, false);
         isApplyingPreset = false;
 
-        for (int b = 0; b < BAND_COUNT; b++) {
-            int savedVal = getSavedBandForCurrentMode(b);
-            isUpdatingBand[b] = true;
-            seekBars[b].setProgress(savedVal + OFFSET);
-            String text = String.valueOf(savedVal);
-            editTexts[b].setText(text);
-            editTexts[b].setSelection(text.length());
-            isUpdatingBand[b] = false;
-        }
+        int masterGain = getSavedMasterGainForCurrentMode();
+        isUpdatingMasterGain = true;
+        sliderMasterGain.setValue(masterGain);
+        String masterText = String.valueOf(masterGain);
+        editMasterGainDb.setText(masterText);
+        editMasterGainDb.setSelection(masterText.length());
+        isUpdatingMasterGain = false;
 
         boolean ceilingEnabled = getSavedCeilingEnabledForCurrentMode();
         int ceilingDb = getSavedCeilingDbForCurrentMode();
         isUpdatingCeiling = true;
         switchCeilingEnabled.setChecked(ceilingEnabled);
-        seekCeiling.setProgress(ceilingDb + CEILING_OFFSET);
+        sliderCeiling.setValue(ceilingDb);
         String ceilingText = String.valueOf(ceilingDb);
         editCeilingDb.setText(ceilingText);
         editCeilingDb.setSelection(ceilingText.length());
         isUpdatingCeiling = false;
+
+        for (int b = 0; b < BAND_COUNT; b++) {
+            int savedVal = getSavedBandForCurrentMode(b);
+            isUpdatingBand[b] = true;
+            seekBars[b].setValue(savedVal);
+            String text = String.valueOf(savedVal);
+            editTexts[b].setText(text);
+            editTexts[b].setSelection(text.length());
+            isUpdatingBand[b] = false;
+        }
     }
 
     private void requestBatteryOptimizationExemptionIfNeeded() {
@@ -449,11 +498,23 @@ public class MainActivity extends Activity {
     }
 
     private void setupPresetControls() {
-        spinnerAdapter = new ArrayAdapter<>(
+        spinnerAdapter = new ArrayAdapter<String>(
                 this,
                 android.R.layout.simple_spinner_item,
                 templateNames
-        );
+        ) {
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                View v = super.getView(position, convertView, parent);
+                if (v instanceof TextView) {
+                    TextView tv = (TextView) v;
+                    tv.setTextColor(0xFFECEEF4);
+                    tv.setTextSize(15f);
+                    tv.setPadding(0, 2, 0, 2);
+                }
+                return v;
+            }
+        };
         spinnerAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinnerPresets.setAdapter(spinnerAdapter);
 
@@ -486,6 +547,56 @@ public class MainActivity extends Activity {
         btnDeleteTemplate.setOnClickListener(v -> deleteSelectedTemplate());
     }
 
+    private void setupResetControl() {
+        btnResetGains.setOnClickListener(v -> {
+            SharedPreferences.Editor editor = prefs.edit();
+            for (int b = 0; b < BAND_COUNT; b++) {
+                if (currentChannelMode == CHANNEL_MODE_LEFT) {
+                    editor.putInt(BAND_KEYS_LEFT[b], 0);
+                } else if (currentChannelMode == CHANNEL_MODE_RIGHT) {
+                    editor.putInt(BAND_KEYS_RIGHT[b], 0);
+                } else {
+                    editor.putInt(BAND_KEYS[b], 0);
+                    editor.putInt(BAND_KEYS_LEFT[b], 0);
+                    editor.putInt(BAND_KEYS_RIGHT[b], 0);
+                }
+                isUpdatingBand[b] = true;
+                seekBars[b].setValue(0);
+                editTexts[b].setText("0");
+                editTexts[b].setSelection(1);
+                isUpdatingBand[b] = false;
+            }
+
+            if (currentChannelMode == CHANNEL_MODE_LEFT) {
+                editor.putInt(KEY_MASTER_GAIN_DB_LEFT, 0);
+                editor.putString(KEY_SELECTED_PRESET_LEFT, "Neutral");
+            } else if (currentChannelMode == CHANNEL_MODE_RIGHT) {
+                editor.putInt(KEY_MASTER_GAIN_DB_RIGHT, 0);
+                editor.putString(KEY_SELECTED_PRESET_RIGHT, "Neutral");
+            } else {
+                editor.putInt(KEY_MASTER_GAIN_DB, 0);
+                editor.putInt(KEY_MASTER_GAIN_DB_LEFT, 0);
+                editor.putInt(KEY_MASTER_GAIN_DB_RIGHT, 0);
+                editor.putString(KEY_SELECTED_PRESET_BOTH, "Neutral");
+                editor.putString(KEY_SELECTED_PRESET_LEFT, "Neutral");
+                editor.putString(KEY_SELECTED_PRESET_RIGHT, "Neutral");
+            }
+            editor.apply();
+
+            isUpdatingMasterGain = true;
+            sliderMasterGain.setValue(0);
+            editMasterGainDb.setText("0");
+            editMasterGainDb.setSelection(1);
+            isUpdatingMasterGain = false;
+
+            isApplyingPreset = true;
+            spinnerPresets.setSelection(0, false);
+            isApplyingPreset = false;
+
+            applyAndEnsureBackgroundService();
+        });
+    }
+
     private void showSaveTemplateDialog() {
         final EditText input = new EditText(this);
         input.setHint(R.string.dialog_save_hint);
@@ -504,7 +615,7 @@ public class MainActivity extends Activity {
                     int[] currentGainsL = new int[BAND_COUNT];
                     int[] currentGainsR = new int[BAND_COUNT];
                     for (int b = 0; b < BAND_COUNT; b++) {
-                        int sliderVal = clampDb(seekBars[b].getProgress() - OFFSET);
+                        int sliderVal = clampDb(seekBars[b].getValue());
                         currentGains[b] = sliderVal;
                         if (currentChannelMode == CHANNEL_MODE_BOTH) {
                             currentGainsL[b] = sliderVal;
@@ -596,7 +707,7 @@ public class MainActivity extends Activity {
             }
 
             isUpdatingBand[b] = true;
-            seekBars[b].setProgress(uiVal + OFFSET);
+            seekBars[b].setValue(uiVal);
             String text = String.valueOf(uiVal);
             editTexts[b].setText(text);
             editTexts[b].setSelection(text.length());
@@ -621,6 +732,22 @@ public class MainActivity extends Activity {
             editor.putInt(BAND_KEYS[bandIndex], clamped);
             editor.putInt(BAND_KEYS_LEFT[bandIndex], clamped);
             editor.putInt(BAND_KEYS_RIGHT[bandIndex], clamped);
+        }
+        editor.apply();
+        applyAndEnsureBackgroundService();
+    }
+
+    private void saveAndApplyMasterGain(int dbValue) {
+        int clamped = clampDb(dbValue);
+        SharedPreferences.Editor editor = prefs.edit();
+        if (currentChannelMode == CHANNEL_MODE_LEFT) {
+            editor.putInt(KEY_MASTER_GAIN_DB_LEFT, clamped);
+        } else if (currentChannelMode == CHANNEL_MODE_RIGHT) {
+            editor.putInt(KEY_MASTER_GAIN_DB_RIGHT, clamped);
+        } else {
+            editor.putInt(KEY_MASTER_GAIN_DB, clamped);
+            editor.putInt(KEY_MASTER_GAIN_DB_LEFT, clamped);
+            editor.putInt(KEY_MASTER_GAIN_DB_RIGHT, clamped);
         }
         editor.apply();
         applyAndEnsureBackgroundService();
@@ -662,27 +789,129 @@ public class MainActivity extends Activity {
         ToneControlService.startOrUpdateService(this, null);
     }
 
+    private void setupMasterGainControls() {
+        sliderMasterGain.setOnValueChangeListener((value, fromUser) -> {
+            if (isUpdatingMasterGain || !fromUser) return;
+            int dbValue = clampDb(value);
+            saveAndApplyMasterGain(dbValue);
+            isUpdatingMasterGain = true;
+            String text = String.valueOf(dbValue);
+            editMasterGainDb.setText(text);
+            editMasterGainDb.setSelection(text.length());
+            isUpdatingMasterGain = false;
+        });
+
+        editMasterGainDb.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                if (isUpdatingMasterGain) return;
+                Integer parsed = parseDbInput(s.toString());
+                if (parsed != null) {
+                    int clamped = clampDb(parsed);
+                    isUpdatingMasterGain = true;
+                    sliderMasterGain.setValue(clamped);
+                    if (clamped != parsed) {
+                        String clampedText = String.valueOf(clamped);
+                        editMasterGainDb.setText(clampedText);
+                        editMasterGainDb.setSelection(clampedText.length());
+                    }
+                    saveAndApplyMasterGain(clamped);
+                    isUpdatingMasterGain = false;
+                }
+            }
+        });
+
+        editMasterGainDb.setOnEditorActionListener((TextView v, int actionId, KeyEvent event) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                normalizeMasterGainInputField();
+                editMasterGainDb.clearFocus();
+            }
+            return false;
+        });
+
+        editMasterGainDb.setOnFocusChangeListener((v, hasFocus) -> {
+            if (!hasFocus) {
+                normalizeMasterGainInputField();
+            }
+        });
+    }
+
+    private void setupCeilingControls() {
+        switchCeilingEnabled.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (isUpdatingCeiling) return;
+            saveAndApplyCeilingEnabled(isChecked);
+        });
+
+        sliderCeiling.setOnValueChangeListener((value, fromUser) -> {
+            if (isUpdatingCeiling || !fromUser) return;
+            int dbValue = clampCeilingDb(value);
+            saveAndApplyCeilingDb(dbValue);
+            isUpdatingCeiling = true;
+            String text = String.valueOf(dbValue);
+            editCeilingDb.setText(text);
+            editCeilingDb.setSelection(text.length());
+            isUpdatingCeiling = false;
+        });
+
+        editCeilingDb.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                if (isUpdatingCeiling) return;
+                Integer parsed = parseDbInput(s.toString());
+                if (parsed != null) {
+                    int clamped = clampCeilingDb(parsed);
+                    isUpdatingCeiling = true;
+                    sliderCeiling.setValue(clamped);
+                    if (clamped != parsed) {
+                        String clampedText = String.valueOf(clamped);
+                        editCeilingDb.setText(clampedText);
+                        editCeilingDb.setSelection(clampedText.length());
+                    }
+                    saveAndApplyCeilingDb(clamped);
+                    isUpdatingCeiling = false;
+                }
+            }
+        });
+
+        editCeilingDb.setOnEditorActionListener((TextView v, int actionId, KeyEvent event) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                normalizeCeilingInputField();
+                editCeilingDb.clearFocus();
+            }
+            return false;
+        });
+
+        editCeilingDb.setOnFocusChangeListener((v, hasFocus) -> {
+            if (!hasFocus) {
+                normalizeCeilingInputField();
+            }
+        });
+    }
+
     private void setupBandControls() {
         for (int b = 0; b < BAND_COUNT; b++) {
             final int index = b;
-            seekBars[index].setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-                @Override
-                public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                    if (isUpdatingBand[index]) return;
-                    int dbValue = clampDb(progress - OFFSET);
-                    saveAndApplyBand(index, dbValue);
-                    isUpdatingBand[index] = true;
-                    String text = String.valueOf(dbValue);
-                    editTexts[index].setText(text);
-                    editTexts[index].setSelection(text.length());
-                    isUpdatingBand[index] = false;
-                }
-
-                @Override
-                public void onStartTrackingTouch(SeekBar seekBar) {}
-
-                @Override
-                public void onStopTrackingTouch(SeekBar seekBar) {}
+            seekBars[index].setOnValueChangeListener((value, fromUser) -> {
+                if (isUpdatingBand[index] || !fromUser) return;
+                int dbValue = clampDb(value);
+                saveAndApplyBand(index, dbValue);
+                isUpdatingBand[index] = true;
+                String text = String.valueOf(dbValue);
+                editTexts[index].setText(text);
+                editTexts[index].setSelection(text.length());
+                isUpdatingBand[index] = false;
             });
 
             editTexts[index].addTextChangedListener(new TextWatcher() {
@@ -699,7 +928,7 @@ public class MainActivity extends Activity {
                     if (parsed != null) {
                         int clamped = clampDb(parsed);
                         isUpdatingBand[index] = true;
-                        seekBars[index].setProgress(clamped + OFFSET);
+                        seekBars[index].setValue(clamped);
                         if (clamped != parsed) {
                             String clampedText = String.valueOf(clamped);
                             editTexts[index].setText(clampedText);
@@ -727,78 +956,11 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void setupCeilingControls() {
-        switchCeilingEnabled.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            if (isUpdatingCeiling) return;
-            saveAndApplyCeilingEnabled(isChecked);
-        });
-
-        seekCeiling.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                if (isUpdatingCeiling) return;
-                int dbValue = clampCeilingDb(progress - CEILING_OFFSET);
-                saveAndApplyCeilingDb(dbValue);
-                isUpdatingCeiling = true;
-                String text = String.valueOf(dbValue);
-                editCeilingDb.setText(text);
-                editCeilingDb.setSelection(text.length());
-                isUpdatingCeiling = false;
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {}
-
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {}
-        });
-
-        editCeilingDb.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {}
-
-            @Override
-            public void afterTextChanged(Editable s) {
-                if (isUpdatingCeiling) return;
-                Integer parsed = parseDbInput(s.toString());
-                if (parsed != null) {
-                    int clamped = clampCeilingDb(parsed);
-                    isUpdatingCeiling = true;
-                    seekCeiling.setProgress(clamped + CEILING_OFFSET);
-                    if (clamped != parsed) {
-                        String clampedText = String.valueOf(clamped);
-                        editCeilingDb.setText(clampedText);
-                        editCeilingDb.setSelection(clampedText.length());
-                    }
-                    saveAndApplyCeilingDb(clamped);
-                    isUpdatingCeiling = false;
-                }
-            }
-        });
-
-        editCeilingDb.setOnEditorActionListener((TextView v, int actionId, KeyEvent event) -> {
-            if (actionId == EditorInfo.IME_ACTION_DONE) {
-                normalizeCeilingInputField();
-                editCeilingDb.clearFocus();
-            }
-            return false;
-        });
-
-        editCeilingDb.setOnFocusChangeListener((v, hasFocus) -> {
-            if (!hasFocus) {
-                normalizeCeilingInputField();
-            }
-        });
-    }
-
     private void normalizeInputField(int index) {
         Integer parsed = parseDbInput(editTexts[index].getText().toString());
-        int dbValue = (parsed != null) ? clampDb(parsed) : clampDb(seekBars[index].getProgress() - OFFSET);
+        int dbValue = (parsed != null) ? clampDb(parsed) : clampDb(seekBars[index].getValue());
         isUpdatingBand[index] = true;
-        seekBars[index].setProgress(dbValue + OFFSET);
+        seekBars[index].setValue(dbValue);
         String formatted = String.valueOf(dbValue);
         editTexts[index].setText(formatted);
         editTexts[index].setSelection(formatted.length());
@@ -806,11 +968,23 @@ public class MainActivity extends Activity {
         saveAndApplyBand(index, dbValue);
     }
 
+    private void normalizeMasterGainInputField() {
+        Integer parsed = parseDbInput(editMasterGainDb.getText().toString());
+        int dbValue = (parsed != null) ? clampDb(parsed) : clampDb(sliderMasterGain.getValue());
+        isUpdatingMasterGain = true;
+        sliderMasterGain.setValue(dbValue);
+        String formatted = String.valueOf(dbValue);
+        editMasterGainDb.setText(formatted);
+        editMasterGainDb.setSelection(formatted.length());
+        isUpdatingMasterGain = false;
+        saveAndApplyMasterGain(dbValue);
+    }
+
     private void normalizeCeilingInputField() {
         Integer parsed = parseDbInput(editCeilingDb.getText().toString());
-        int dbValue = (parsed != null) ? clampCeilingDb(parsed) : clampCeilingDb(seekCeiling.getProgress() - CEILING_OFFSET);
+        int dbValue = (parsed != null) ? clampCeilingDb(parsed) : clampCeilingDb(sliderCeiling.getValue());
         isUpdatingCeiling = true;
-        seekCeiling.setProgress(dbValue + CEILING_OFFSET);
+        sliderCeiling.setValue(dbValue);
         String formatted = String.valueOf(dbValue);
         editCeilingDb.setText(formatted);
         editCeilingDb.setSelection(formatted.length());
