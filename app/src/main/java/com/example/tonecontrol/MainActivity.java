@@ -510,8 +510,24 @@ public class MainActivity extends Activity {
         }
     }
 
+    static void syncToBinary(android.content.Context c, SharedPreferences p) {
+        int[] gL = new int[BAND_COUNT], gR = new int[BAND_COUNT];
+        for (int i = 0; i < BAND_COUNT; i++) {
+            int fb = clampDb(p.getInt(BAND_KEYS[i], 0));
+            gL[i] = clampDb(p.getInt(BAND_KEYS_LEFT[i], fb));
+            gR[i] = clampDb(p.getInt(BAND_KEYS_RIGHT[i], fb));
+        }
+        int mgFb = clampDb(p.getInt(KEY_MASTER_GAIN_DB, 0));
+        int mgL = clampDb(p.getInt(KEY_MASTER_GAIN_DB_LEFT, mgFb));
+        int mgR = clampDb(p.getInt(KEY_MASTER_GAIN_DB_RIGHT, mgFb));
+        int cdFb = clampCeilingDb(p.getInt(KEY_CEILING_DB, 0));
+        int cdL = clampCeilingDb(p.getInt(KEY_CEILING_DB_LEFT, cdFb));
+        int cdR = clampCeilingDb(p.getInt(KEY_CEILING_DB_RIGHT, cdFb));
+        ToneConfig.save(c, gL, gR, mgL, mgR, cdL, cdR);
+    }
+
     private void applyAndEnsureBackgroundService() {
-        ToneControlService.applyFromPreferences(this);
+        syncToBinary(this, prefs);
         ToneControlService.startOrUpdateService(this, null);
     }
 

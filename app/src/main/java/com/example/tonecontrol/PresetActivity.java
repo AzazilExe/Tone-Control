@@ -298,7 +298,8 @@ public class PresetActivity extends Activity {
             ed.putInt(MainActivity.KEY_CEILING_DB_RIGHT, t.hasLR ? t.cdR : t.cd);
         }
         ed.commit();
-        ToneControlService.applyFromPreferences(this);
+        MainActivity.syncToBinary(this, prefs);
+        ToneControlService.startOrUpdateService(this, null);
         renderList();
     }
 

@@ -10,7 +10,6 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.media.audiofx.AudioEffect;
 import android.media.audiofx.DynamicsProcessing;
@@ -34,15 +33,13 @@ public class ToneControlService extends Service {
     private static final float MBC_RELEASE_MS = 60.0f;
     private static final float MBC_LIMIT_RATIO = 20.0f;
     private static final float MBC_BYPASS_RATIO = 1.0f;
-    private static final float MBC_KNEE_WIDTH_DB = 0.0f;
-    private static final float MBC_NOISE_GATE_DB = -96.0f;
-    private static final float MBC_EXPANDER_RATIO = 1.0f;
-    private static final float MBC_GAIN_DB = 0.0f;
 
     private static final SparseArray<DynamicsProcessing> dpSessions = new SparseArray<>();
     private static final SparseArray<Equalizer> eqSessions = new SparseArray<>();
+    private static final byte[] stateBuf = new byte[14];
 
     private BroadcastReceiver dynamicAudioReceiver;
+    private boolean foregroundStarted = false;
 
     public static void startOrUpdateService(Context context, Intent sourceIntent) {
         Intent serviceIntent = new Intent(context.getApplicationContext(), ToneControlService.class);
@@ -74,12 +71,14 @@ public class ToneControlService extends Service {
         startForegroundSilent();
         registerDynamicAudioSessionReceiver();
         ensureSessionInitialized(0);
-        applyFromPreferences(this);
+        applyFromStorage(this);
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        startForegroundSilent();
+        if (!foregroundStarted) {
+            startForegroundSilent();
+        }
         if (intent != null) {
             String action = intent.getStringExtra(EXTRA_FORWARDED_ACTION);
             int sessionId = intent.getIntExtra(AudioEffect.EXTRA_AUDIO_SESSION, 0);
@@ -89,7 +88,7 @@ public class ToneControlService extends Service {
                 releaseSession(sessionId);
             }
         }
-        applyFromPreferences(this);
+        applyFromStorage(this);
         return START_STICKY;
     }
 
@@ -99,7 +98,7 @@ public class ToneControlService extends Service {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm != null) {
                 NotificationChannel channel = new NotificationChannel(
                         CHANNEL_ID,
-                        "Tone Control Audio Engine",
+                        "Tone Control",
                         NotificationManager.IMPORTANCE_MIN
                 );
                 channel.setSound(null, null);
@@ -110,7 +109,7 @@ public class ToneControlService extends Service {
                 nm.createNotificationChannel(channel);
             }
 
-            Intent launchIntent = new Intent(this, MainActivity.class);
+            Intent launchIntent = new Intent().setClassName(this, "com.example.tonecontrol.MainActivity");
             int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 piFlags |= PendingIntent.FLAG_IMMUTABLE;
@@ -141,6 +140,7 @@ public class ToneControlService extends Service {
             } else {
                 startForeground(NOTIFICATION_ID, notification);
             }
+            foregroundStarted = true;
         } catch (Exception ignored) {}
     }
 
@@ -156,7 +156,7 @@ public class ToneControlService extends Service {
                 int sessionId = intent.getIntExtra(AudioEffect.EXTRA_AUDIO_SESSION, 0);
                 if (AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION.equals(action) && sessionId != 0) {
                     ensureSessionInitialized(sessionId);
-                    applyFromPreferences(context);
+                    applyFromStorage(context);
                 } else if (AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION.equals(action) && sessionId != 0) {
                     releaseSession(sessionId);
                 }
@@ -182,13 +182,12 @@ public class ToneControlService extends Service {
                 DynamicsProcessing.Config.Builder builder = new DynamicsProcessing.Config.Builder(
                         DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
                         STEREO_CHANNELS,
-                        true, MainActivity.BAND_COUNT,
-                        true, MainActivity.BAND_COUNT,
+                        true, ToneConfig.BAND_COUNT,
+                        true, ToneConfig.BAND_COUNT,
                         false, 0,
                         false
                 );
-                DynamicsProcessing.Config config = builder.build();
-                dp = new DynamicsProcessing(Integer.MAX_VALUE, sessionId, config);
+                dp = new DynamicsProcessing(Integer.MAX_VALUE, sessionId, builder.build());
                 dp.setEnabled(true);
                 dpSessions.put(sessionId, dp);
             } catch (Exception ignored) {
@@ -206,56 +205,37 @@ public class ToneControlService extends Service {
     }
 
     public static synchronized void releaseSession(int sessionId) {
-        if (sessionId == 0) {
-            return; // Never release global mix session 0
-        }
+        if (sessionId == 0) return;
         DynamicsProcessing dp = dpSessions.get(sessionId);
         if (dp != null) {
-            try {
-                dp.release();
-            } catch (Exception ignored) {}
+            try { dp.release(); } catch (Exception ignored) {}
             dpSessions.remove(sessionId);
         }
         Equalizer eq = eqSessions.get(sessionId);
         if (eq != null) {
-            try {
-                eq.release();
-            } catch (Exception ignored) {}
+            try { eq.release(); } catch (Exception ignored) {}
             eqSessions.remove(sessionId);
         }
     }
 
-    public static synchronized void applyFromPreferences(Context context) {
+    public static synchronized void applyFromStorage(Context context) {
         ensureSessionInitialized(0);
-        SharedPreferences prefs = context.getSharedPreferences(MainActivity.PREFS_NAME, MODE_PRIVATE);
-        int[] gainsL = new int[MainActivity.BAND_COUNT];
-        int[] gainsR = new int[MainActivity.BAND_COUNT];
-        for (int i = 0; i < MainActivity.BAND_COUNT; i++) {
-            int fallback = MainActivity.clampDb(prefs.getInt(MainActivity.BAND_KEYS[i], 0));
-            gainsL[i] = MainActivity.clampDb(prefs.getInt(MainActivity.BAND_KEYS_LEFT[i], fallback));
-            gainsR[i] = MainActivity.clampDb(prefs.getInt(MainActivity.BAND_KEYS_RIGHT[i], fallback));
-        }
-
-        int fallbackMasterGain = MainActivity.clampDb(prefs.getInt(MainActivity.KEY_MASTER_GAIN_DB, 0));
-        int masterGainL = MainActivity.clampDb(prefs.getInt(MainActivity.KEY_MASTER_GAIN_DB_LEFT, fallbackMasterGain));
-        int masterGainR = MainActivity.clampDb(prefs.getInt(MainActivity.KEY_MASTER_GAIN_DB_RIGHT, fallbackMasterGain));
-
-        int fallbackCeilingDb = MainActivity.clampCeilingDb(prefs.getInt(MainActivity.KEY_CEILING_DB, 0));
-        int ceilingDbL = MainActivity.clampCeilingDb(prefs.getInt(MainActivity.KEY_CEILING_DB_LEFT, fallbackCeilingDb));
-        int ceilingDbR = MainActivity.clampCeilingDb(prefs.getInt(MainActivity.KEY_CEILING_DB_RIGHT, fallbackCeilingDb));
-
-        applyToneToAllSessions(gainsL, gainsR, masterGainL, masterGainR, ceilingDbL, ceilingDbR);
+        ToneConfig.load(context, stateBuf);
+        applyToneToAllSessions(stateBuf);
     }
 
-    private static void applyToneToAllSessions(
-            int[] gainsL,
-            int[] gainsR,
-            int masterGainL,
-            int masterGainR,
-            int ceilingDbL,
-            int ceilingDbR
-    ) {
+    private static void applyToneToAllSessions(byte[] sBuf) {
+        int masterGainL = ToneConfig.clampDb(sBuf[10]);
+        int masterGainR = ToneConfig.clampDb(sBuf[11]);
+        int clampedThresholdL = ToneConfig.clampCeilingDb(sBuf[12]);
+        int clampedThresholdR = ToneConfig.clampCeilingDb(sBuf[13]);
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            float ratioL = (clampedThresholdL < 0) ? MBC_LIMIT_RATIO : MBC_BYPASS_RATIO;
+            float ratioR = (clampedThresholdR < 0) ? MBC_LIMIT_RATIO : MBC_BYPASS_RATIO;
+            int monoThreshold = Math.min(clampedThresholdL, clampedThresholdR);
+            float monoRatio = (monoThreshold < 0) ? MBC_LIMIT_RATIO : MBC_BYPASS_RATIO;
+
             for (int s = 0; s < dpSessions.size(); s++) {
                 DynamicsProcessing dp = dpSessions.valueAt(s);
                 if (dp != null) {
@@ -263,80 +243,31 @@ public class ToneControlService extends Service {
                         dp.setEnabled(true);
                         int chCount = dp.getChannelCount();
 
-                        float clampedMasterL = (float) MainActivity.clampDb(masterGainL);
-                        float clampedMasterR = (float) MainActivity.clampDb(masterGainR);
                         if (chCount >= STEREO_CHANNELS) {
-                            dp.setInputGainbyChannel(CHANNEL_LEFT_INDEX, clampedMasterL);
-                            dp.setInputGainbyChannel(CHANNEL_RIGHT_INDEX, clampedMasterR);
+                            dp.setInputGainbyChannel(CHANNEL_LEFT_INDEX, (float) masterGainL);
+                            dp.setInputGainbyChannel(CHANNEL_RIGHT_INDEX, (float) masterGainR);
                         } else {
-                            dp.setInputGainAllChannelsTo((clampedMasterL + clampedMasterR) / 2.0f);
+                            dp.setInputGainAllChannelsTo((masterGainL + masterGainR) / 2.0f);
                         }
 
-                        int clampedThresholdL = MainActivity.clampCeilingDb(ceilingDbL);
-                        int clampedThresholdR = MainActivity.clampCeilingDb(ceilingDbR);
-                        float ratioL = (clampedThresholdL < 0) ? MBC_LIMIT_RATIO : MBC_BYPASS_RATIO;
-                        float ratioR = (clampedThresholdR < 0) ? MBC_LIMIT_RATIO : MBC_BYPASS_RATIO;
-
-                        int monoThreshold = Math.min(clampedThresholdL, clampedThresholdR);
-                        float monoRatio = (monoThreshold < 0) ? MBC_LIMIT_RATIO : MBC_BYPASS_RATIO;
-
-                        for (int i = 0; i < MainActivity.BAND_COUNT; i++) {
-                            float cutoff = MainActivity.BAND_CUTOFF_HZ[i];
-                            float clampedGainL = (float) MainActivity.clampDb(gainsL[i]);
-                            float clampedGainR = (float) MainActivity.clampDb(gainsR[i]);
+                        for (int i = 0; i < ToneConfig.BAND_COUNT; i++) {
+                            float cutoff = ToneConfig.BAND_CUTOFF_HZ[i];
+                            float gL = (float) ToneConfig.clampDb(sBuf[i]);
+                            float gR = (float) ToneConfig.clampDb(sBuf[ToneConfig.BAND_COUNT + i]);
                             if (chCount >= STEREO_CHANNELS) {
-                                DynamicsProcessing.EqBand preBandL = new DynamicsProcessing.EqBand(true, cutoff, clampedGainL);
-                                DynamicsProcessing.EqBand preBandR = new DynamicsProcessing.EqBand(true, cutoff, clampedGainR);
-                                dp.setPreEqBandByChannelIndex(CHANNEL_LEFT_INDEX, i, preBandL);
-                                dp.setPreEqBandByChannelIndex(CHANNEL_RIGHT_INDEX, i, preBandR);
-
-                                DynamicsProcessing.MbcBand mbcBandL = new DynamicsProcessing.MbcBand(
-                                        true,
-                                        cutoff,
-                                        MBC_ATTACK_MS,
-                                        MBC_RELEASE_MS,
-                                        ratioL,
-                                        (float) clampedThresholdL,
-                                        MBC_KNEE_WIDTH_DB,
-                                        MBC_NOISE_GATE_DB,
-                                        MBC_EXPANDER_RATIO,
-                                        MBC_GAIN_DB,
-                                        MBC_GAIN_DB
-                                );
-                                DynamicsProcessing.MbcBand mbcBandR = new DynamicsProcessing.MbcBand(
-                                        true,
-                                        cutoff,
-                                        MBC_ATTACK_MS,
-                                        MBC_RELEASE_MS,
-                                        ratioR,
-                                        (float) clampedThresholdR,
-                                        MBC_KNEE_WIDTH_DB,
-                                        MBC_NOISE_GATE_DB,
-                                        MBC_EXPANDER_RATIO,
-                                        MBC_GAIN_DB,
-                                        MBC_GAIN_DB
-                                );
-                                dp.setMbcBandByChannelIndex(CHANNEL_LEFT_INDEX, i, mbcBandL);
-                                dp.setMbcBandByChannelIndex(CHANNEL_RIGHT_INDEX, i, mbcBandR);
+                                dp.setPreEqBandByChannelIndex(CHANNEL_LEFT_INDEX, i, new DynamicsProcessing.EqBand(true, cutoff, gL));
+                                dp.setPreEqBandByChannelIndex(CHANNEL_RIGHT_INDEX, i, new DynamicsProcessing.EqBand(true, cutoff, gR));
+                                dp.setMbcBandByChannelIndex(CHANNEL_LEFT_INDEX, i, new DynamicsProcessing.MbcBand(
+                                        true, cutoff, MBC_ATTACK_MS, MBC_RELEASE_MS, ratioL, (float) clampedThresholdL,
+                                        0f, -96f, 1f, 0f, 0f));
+                                dp.setMbcBandByChannelIndex(CHANNEL_RIGHT_INDEX, i, new DynamicsProcessing.MbcBand(
+                                        true, cutoff, MBC_ATTACK_MS, MBC_RELEASE_MS, ratioR, (float) clampedThresholdR,
+                                        0f, -96f, 1f, 0f, 0f));
                             } else {
-                                float avgGain = (clampedGainL + clampedGainR) / 2.0f;
-                                DynamicsProcessing.EqBand preBand = new DynamicsProcessing.EqBand(true, cutoff, avgGain);
-                                dp.setPreEqBandAllChannelsTo(i, preBand);
-
-                                DynamicsProcessing.MbcBand mbcBandMono = new DynamicsProcessing.MbcBand(
-                                        true,
-                                        cutoff,
-                                        MBC_ATTACK_MS,
-                                        MBC_RELEASE_MS,
-                                        monoRatio,
-                                        (float) monoThreshold,
-                                        MBC_KNEE_WIDTH_DB,
-                                        MBC_NOISE_GATE_DB,
-                                        MBC_EXPANDER_RATIO,
-                                        MBC_GAIN_DB,
-                                        MBC_GAIN_DB
-                                );
-                                dp.setMbcBandAllChannelsTo(i, mbcBandMono);
+                                dp.setPreEqBandAllChannelsTo(i, new DynamicsProcessing.EqBand(true, cutoff, (gL + gR) / 2.0f));
+                                dp.setMbcBandAllChannelsTo(i, new DynamicsProcessing.MbcBand(
+                                        true, cutoff, MBC_ATTACK_MS, MBC_RELEASE_MS, monoRatio, (float) monoThreshold,
+                                        0f, -96f, 1f, 0f, 0f));
                             }
                         }
                     } catch (Exception ignored) {}
@@ -353,12 +284,10 @@ public class ToneControlService extends Service {
                     short numBands = eq.getNumberOfBands();
                     short[] range = eq.getBandLevelRange();
                     for (short b = 0; b < numBands; b++) {
-                        int centerFreqMilliHz = eq.getCenterFreq(b);
-                        float centerHz = centerFreqMilliHz / 1000.0f;
+                        float centerHz = eq.getCenterFreq(b) / 1000.0f;
                         int mappedIdx = mapFreqToBandIndex(centerHz);
-                        int avgDb = Math.round((gainsL[mappedIdx] + gainsR[mappedIdx]) / 2.0f) + avgMasterDb;
-                        short targetMb = (short) Math.max(range[0], Math.min(range[1], avgDb * 100));
-                        eq.setBandLevel(b, targetMb);
+                        int avgDb = Math.round((ToneConfig.clampDb(sBuf[mappedIdx]) + ToneConfig.clampDb(sBuf[ToneConfig.BAND_COUNT + mappedIdx])) / 2.0f) + avgMasterDb;
+                        eq.setBandLevel(b, (short) Math.max(range[0], Math.min(range[1], avgDb * 100)));
                     }
                 } catch (Exception ignored) {}
             }
@@ -366,28 +295,23 @@ public class ToneControlService extends Service {
     }
 
     private static int mapFreqToBandIndex(float hz) {
-        for (int i = 0; i < MainActivity.BAND_COUNT; i++) {
-            if (hz <= MainActivity.BAND_CUTOFF_HZ[i]) {
-                return i;
-            }
+        for (int i = 0; i < ToneConfig.BAND_COUNT; i++) {
+            if (hz <= ToneConfig.BAND_CUTOFF_HZ[i]) return i;
         }
-        return MainActivity.BAND_COUNT - 1;
+        return ToneConfig.BAND_COUNT - 1;
     }
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
         super.onTaskRemoved(rootIntent);
-        startForegroundSilent();
-        applyFromPreferences(this);
+        applyFromStorage(this);
         scheduleRestart();
     }
 
     @Override
     public void onDestroy() {
         if (dynamicAudioReceiver != null) {
-            try {
-                unregisterReceiver(dynamicAudioReceiver);
-            } catch (Exception ignored) {}
+            try { unregisterReceiver(dynamicAudioReceiver); } catch (Exception ignored) {}
             dynamicAudioReceiver = null;
         }
         scheduleRestart();
@@ -402,21 +326,12 @@ public class ToneControlService extends Service {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 flags |= PendingIntent.FLAG_IMMUTABLE;
             }
-            PendingIntent restartPendingIntent;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                restartPendingIntent = PendingIntent.getForegroundService(
-                        getApplicationContext(), 1, restartIntent, flags);
-            } else {
-                restartPendingIntent = PendingIntent.getService(
-                        getApplicationContext(), 1, restartIntent, flags);
-            }
-            AlarmManager alarmManager = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
-            if (alarmManager != null) {
-                alarmManager.set(
-                        AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                        SystemClock.elapsedRealtime() + 500,
-                        restartPendingIntent
-                );
+            PendingIntent pi = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                    ? PendingIntent.getForegroundService(getApplicationContext(), 1, restartIntent, flags)
+                    : PendingIntent.getService(getApplicationContext(), 1, restartIntent, flags);
+            AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+            if (am != null) {
+                am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 500, pi);
             }
         } catch (Exception ignored) {}
     }
