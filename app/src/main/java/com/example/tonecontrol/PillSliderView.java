@@ -48,9 +48,9 @@ public class PillSliderView extends View {
 
     private void init() {
         density = getResources().getDisplayMetrics().density;
-        trackPaint.setColor(0xFF262833);
-        activePaint.setColor(0xFFBAC6F5);
-        thumbPaint.setColor(0xFFDDE3FF);
+        trackPaint.setColor(0xFF1E1E28);
+        activePaint.setColor(0xFFB7C6ED);
+        thumbPaint.setColor(0xFFDCE2F7);
         dotPaint.setColor(0xFF9EA3B5);
     }
 
@@ -106,18 +106,17 @@ public class PillSliderView extends View {
         float h = getHeight();
         if (w <= 0 || h <= 0) return;
 
-        float padH = 6 * density;
-        float trackHeight = 24 * density;
+        float padH = 8 * density;
+        float trackHeight = 22 * density;
         float trackTop = (h - trackHeight) / 2f;
         float trackBottom = trackTop + trackHeight;
         float trackLeft = padH;
         float trackRight = w - padH;
-        float trackWidth = Math.max(1f, trackRight - trackLeft);
         float trackRadius = trackHeight / 2f;
 
         float thumbWidth = 4 * density;
         float thumbHeight = 34 * density;
-        float thumbGap = 3 * density;
+        float thumbGap = 4 * density;
 
         float fraction = (float) (currentValue - minValue) / (float) (maxValue - minValue);
         fraction = Math.max(0f, Math.min(1f, fraction));
@@ -130,14 +129,14 @@ public class PillSliderView extends View {
         trackRect.set(trackLeft, trackTop, trackRight, trackBottom);
         canvas.drawRoundRect(trackRect, trackRadius, trackRadius, trackPaint);
 
-        // Active track clipped to rounded track shape, stopping just before thumb
+        // Active track clipped to rounded track shape, stopping cleanly before thumb
         float activeEnd = Math.max(trackLeft, thumbCenterX - thumbWidth / 2f - thumbGap);
         if (activeEnd > trackLeft + 2 * density) {
             canvas.save();
             clipPath.reset();
             clipPath.addRoundRect(trackRect, trackRadius, trackRadius, Path.Direction.CW);
             canvas.clipPath(clipPath);
-            float activeRadius = 6 * density;
+            float activeRadius = 4 * density;
             activeRect.set(trackLeft, trackTop, activeEnd, trackBottom);
             canvas.drawRoundRect(activeRect, activeRadius, activeRadius, activePaint);
             canvas.restore();
@@ -146,8 +145,8 @@ public class PillSliderView extends View {
         // Subtle end dot on right side if thumb is not covering it
         float dotX = trackRight - 8 * density;
         float dotY = h / 2f;
-        if (thumbCenterX + thumbWidth / 2f + 4 * density < dotX) {
-            canvas.drawCircle(dotX, dotY, 2.2f * density, dotPaint);
+        if (thumbCenterX + thumbWidth / 2f + 5 * density < dotX) {
+            canvas.drawCircle(dotX, dotY, 2 * density, dotPaint);
         }
 
         // Vertical pill thumb
@@ -187,7 +186,7 @@ public class PillSliderView extends View {
 
     private void updateFromTouch(float x) {
         float w = getWidth();
-        float padH = 6 * density;
+        float padH = 8 * density;
         float thumbWidth = 4 * density;
         float trackLeft = padH + thumbWidth / 2f + 2 * density;
         float trackRight = w - padH - thumbWidth / 2f - 2 * density;
