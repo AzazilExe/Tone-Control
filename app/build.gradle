@@ -15,15 +15,26 @@ android {
     }
 
     buildFeatures {
+        aidl false
         buildConfig false
+        renderScript false
+        resValues false
+        shaders false
     }
 
     buildTypes {
         release {
             minifyEnabled true
             shrinkResources true
+            crunchPngs false
             signingConfig signingConfigs.debug
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    packaging {
+        resources {
+            excludes += ['META-INF/**', 'kotlin/**', '**/*.kotlin_metadata', 'DebugProbesKt.bin']
         }
     }
 

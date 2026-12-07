@@ -38,6 +38,7 @@
 
         <service
             android:name=".ToneControlService"
+            android:process=":bg"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback"
@@ -45,6 +46,7 @@
 
         <receiver
             android:name=".AudioSessionReceiver"
+            android:process=":bg"
             android:enabled="true"
             android:exported="true">
             <intent-filter>

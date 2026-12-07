@@ -103,17 +103,18 @@ public class MainActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
-        if (!openingPresets && !isChangingConfigurations() && !isFinishing()) {
-            finish();
+        if (!openingPresets && !isChangingConfigurations()) {
+            finishAffinity();
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                    () -> android.os.Process.killProcess(android.os.Process.myPid()),
+                    150
+            );
         }
     }
 
     @Override
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
-        if (level >= TRIM_MEMORY_UI_HIDDEN) {
-            System.gc();
-        }
     }
 
     @Override
@@ -124,7 +125,6 @@ public class MainActivity extends Activity {
         textSelectedPreset = null;
         for (int i = 0; i < BAND_COUNT; i++) bandRows[i] = null;
         super.onDestroy();
-        System.gc();
     }
 
     @Override
