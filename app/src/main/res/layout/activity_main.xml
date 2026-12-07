@@ -216,24 +216,12 @@
                     android:orientation="horizontal">
 
                     <TextView
-                        android:layout_width="wrap_content"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
+                        android:layout_weight="1"
                         android:text="@string/threshold_label"
                         android:textColor="@color/text_primary"
                         android:textSize="15sp" />
-
-                    <Switch
-                        android:id="@+id/switch_ceiling_enabled"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
-                        android:thumbTint="@color/accent_thumb"
-                        android:trackTint="@color/bg_pill_active" />
-
-                    <View
-                        android:layout_width="0dp"
-                        android:layout_height="0dp"
-                        android:layout_weight="1" />
 
                     <LinearLayout
                         android:id="@+id/pill_ceiling"

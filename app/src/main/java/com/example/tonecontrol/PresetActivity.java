@@ -22,12 +22,14 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupWindow;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 public class PresetActivity extends Activity {
@@ -37,14 +39,33 @@ public class PresetActivity extends Activity {
         final int[] gains;
         final int[] gainsL;
         final int[] gainsR;
+        int masterGain;
+        int masterGainL;
+        int masterGainR;
+        int ceilingDb;
+        int ceilingDbL;
+        int ceilingDbR;
         final boolean hasSeparateLR;
         final boolean builtIn;
 
         ToneTemplate(String name, int[] gains, boolean builtIn) {
-            this(name, gains, gains, gains, false, builtIn);
+            this(name, gains, gains, gains, 0, 0, 0, 0, 0, 0, false, builtIn);
         }
 
-        ToneTemplate(String name, int[] gains, int[] gainsL, int[] gainsR, boolean hasSeparateLR, boolean builtIn) {
+        ToneTemplate(
+                String name,
+                int[] gains,
+                int[] gainsL,
+                int[] gainsR,
+                int masterGain,
+                int masterGainL,
+                int masterGainR,
+                int ceilingDb,
+                int ceilingDbL,
+                int ceilingDbR,
+                boolean hasSeparateLR,
+                boolean builtIn
+        ) {
             this.name = name;
             this.gains = new int[MainActivity.BAND_COUNT];
             this.gainsL = new int[MainActivity.BAND_COUNT];
@@ -55,6 +76,12 @@ public class PresetActivity extends Activity {
                 this.gainsL[i] = (gainsL != null && i < gainsL.length) ? MainActivity.clampDb(gainsL[i]) : base;
                 this.gainsR[i] = (gainsR != null && i < gainsR.length) ? MainActivity.clampDb(gainsR[i]) : base;
             }
+            this.masterGain = MainActivity.clampDb(masterGain);
+            this.masterGainL = MainActivity.clampDb(masterGainL);
+            this.masterGainR = MainActivity.clampDb(masterGainR);
+            this.ceilingDb = MainActivity.clampCeilingDb(ceilingDb);
+            this.ceilingDbL = MainActivity.clampCeilingDb(ceilingDbL);
+            this.ceilingDbR = MainActivity.clampCeilingDb(ceilingDbR);
             this.hasSeparateLR = hasSeparateLR;
             this.builtIn = builtIn;
         }
@@ -110,6 +137,7 @@ public class PresetActivity extends Activity {
         templates.add(new ToneTemplate("FixSharp", new int[]{0, 0, 0, -4, 0}, true));
         templates.add(new ToneTemplate("FixBoth", new int[]{0, -4, 0, -4, 0}, true));
 
+        List<ToneTemplate> customList = new ArrayList<>();
         String rawJson = prefs.getString(MainActivity.KEY_CUSTOM_TEMPLATES, "[]");
         try {
             JSONArray array = new JSONArray(rawJson);
@@ -133,13 +161,41 @@ public class PresetActivity extends Activity {
                         gainsL[b] = (gainsLArr != null) ? MainActivity.clampDb(gainsLArr.optInt(b, gains[b])) : gains[b];
                         gainsR[b] = (gainsRArr != null) ? MainActivity.clampDb(gainsRArr.optInt(b, gains[b])) : gains[b];
                     }
-                    templates.add(new ToneTemplate(name, gains, gainsL, gainsR, hasLR, false));
+
+                    int mg = MainActivity.clampDb(obj.optInt("master_gain", 0));
+                    int mgL = MainActivity.clampDb(obj.optInt("master_gain_l", mg));
+                    int mgR = MainActivity.clampDb(obj.optInt("master_gain_r", mg));
+                    int cd = MainActivity.clampCeilingDb(obj.optInt("ceiling_db", 0));
+                    int cdL = MainActivity.clampCeilingDb(obj.optInt("ceiling_db_l", cd));
+                    int cdR = MainActivity.clampCeilingDb(obj.optInt("ceiling_db_r", cd));
+
+                    customList.add(new ToneTemplate(name, gains, gainsL, gainsR, mg, mgL, mgR, cd, cdL, cdR, hasLR, false));
                 }
             }
         } catch (JSONException ignored) {}
+
+        Collections.sort(customList, (a, b) -> a.name.compareToIgnoreCase(b.name));
+        templates.addAll(customList);
+    }
+
+    private void sortCustomTemplatesInPlace() {
+        List<ToneTemplate> builtIns = new ArrayList<>();
+        List<ToneTemplate> customs = new ArrayList<>();
+        for (ToneTemplate t : templates) {
+            if (t.builtIn) {
+                builtIns.add(t);
+            } else {
+                customs.add(t);
+            }
+        }
+        Collections.sort(customs, (a, b) -> a.name.compareToIgnoreCase(b.name));
+        templates.clear();
+        templates.addAll(builtIns);
+        templates.addAll(customs);
     }
 
     private void saveCustomTemplates() {
+        sortCustomTemplatesInPlace();
         JSONArray array = new JSONArray();
         for (ToneTemplate t : templates) {
             if (!t.builtIn) {
@@ -157,11 +213,17 @@ public class PresetActivity extends Activity {
                     obj.put("gains", gainsArr);
                     obj.put("gains_l", gainsLArr);
                     obj.put("gains_r", gainsRArr);
+                    obj.put("master_gain", t.masterGain);
+                    obj.put("master_gain_l", t.masterGainL);
+                    obj.put("master_gain_r", t.masterGainR);
+                    obj.put("ceiling_db", t.ceilingDb);
+                    obj.put("ceiling_db_l", t.ceilingDbL);
+                    obj.put("ceiling_db_r", t.ceilingDbR);
                     array.put(obj);
                 } catch (JSONException ignored) {}
             }
         }
-        prefs.edit().putString(MainActivity.KEY_CUSTOM_TEMPLATES, array.toString()).apply();
+        prefs.edit().putString(MainActivity.KEY_CUSTOM_TEMPLATES, array.toString()).commit();
     }
 
     private void renderList() {
@@ -182,7 +244,13 @@ public class PresetActivity extends Activity {
             imgCheck.setVisibility(isSelected ? View.VISIBLE : View.GONE);
             btnMore.setVisibility(t.builtIn ? View.GONE : View.VISIBLE);
 
-            root.setOnClickListener(v -> selectAndApplyTemplate(t));
+            root.setOnClickListener(v -> {
+                boolean wasAlreadySelected = t.name.equals(getSelectedPresetName());
+                selectAndApplyTemplate(t);
+                if (wasAlreadySelected) {
+                    Toast.makeText(this, "Reset to " + t.name + " default", Toast.LENGTH_SHORT).show();
+                }
+            });
             if (!t.builtIn) {
                 btnMore.setOnClickListener(v -> showPresetPopupMenu(btnMore, t));
             }
@@ -218,7 +286,30 @@ public class PresetActivity extends Activity {
                 editor.putInt(MainActivity.BAND_KEYS_RIGHT[b], valR);
             }
         }
-        editor.apply();
+
+        if (currentChannelMode == MainActivity.CHANNEL_MODE_LEFT) {
+            editor.putInt(MainActivity.KEY_MASTER_GAIN_DB_LEFT, MainActivity.clampDb(template.hasSeparateLR ? template.masterGainL : template.masterGain));
+            editor.putInt(MainActivity.KEY_CEILING_DB_LEFT, MainActivity.clampCeilingDb(template.hasSeparateLR ? template.ceilingDbL : template.ceilingDb));
+        } else if (currentChannelMode == MainActivity.CHANNEL_MODE_RIGHT) {
+            editor.putInt(MainActivity.KEY_MASTER_GAIN_DB_RIGHT, MainActivity.clampDb(template.hasSeparateLR ? template.masterGainR : template.masterGain));
+            editor.putInt(MainActivity.KEY_CEILING_DB_RIGHT, MainActivity.clampCeilingDb(template.hasSeparateLR ? template.ceilingDbR : template.ceilingDb));
+        } else {
+            int mgBoth = MainActivity.clampDb(template.masterGain);
+            int mgL = MainActivity.clampDb(template.hasSeparateLR ? template.masterGainL : mgBoth);
+            int mgR = MainActivity.clampDb(template.hasSeparateLR ? template.masterGainR : mgBoth);
+            editor.putInt(MainActivity.KEY_MASTER_GAIN_DB, mgBoth);
+            editor.putInt(MainActivity.KEY_MASTER_GAIN_DB_LEFT, mgL);
+            editor.putInt(MainActivity.KEY_MASTER_GAIN_DB_RIGHT, mgR);
+
+            int cdBoth = MainActivity.clampCeilingDb(template.ceilingDb);
+            int cdL = MainActivity.clampCeilingDb(template.hasSeparateLR ? template.ceilingDbL : cdBoth);
+            int cdR = MainActivity.clampCeilingDb(template.hasSeparateLR ? template.ceilingDbR : cdBoth);
+            editor.putInt(MainActivity.KEY_CEILING_DB, cdBoth);
+            editor.putInt(MainActivity.KEY_CEILING_DB_LEFT, cdL);
+            editor.putInt(MainActivity.KEY_CEILING_DB_RIGHT, cdR);
+        }
+
+        editor.commit();
         ToneControlService.applyFromPreferences(this);
         renderList();
     }
@@ -346,7 +437,7 @@ public class PresetActivity extends Activity {
                 if (oldName.equals(prefs.getString(MainActivity.KEY_SELECTED_PRESET_RIGHT, ""))) {
                     editor.putString(MainActivity.KEY_SELECTED_PRESET_RIGHT, newName);
                 }
-                editor.apply();
+                editor.commit();
                 renderList();
             } else {
                 createNewPresetFromCurrentGains(newName);
@@ -371,6 +462,18 @@ public class PresetActivity extends Activity {
             currentGainsR[b] = valR;
         }
 
+        int mgB = MainActivity.clampDb(prefs.getInt(MainActivity.KEY_MASTER_GAIN_DB, 0));
+        int mgL = MainActivity.clampDb(prefs.getInt(MainActivity.KEY_MASTER_GAIN_DB_LEFT, mgB));
+        int mgR = MainActivity.clampDb(prefs.getInt(MainActivity.KEY_MASTER_GAIN_DB_RIGHT, mgB));
+        int mg = (currentChannelMode == MainActivity.CHANNEL_MODE_LEFT) ? mgL
+                : (currentChannelMode == MainActivity.CHANNEL_MODE_RIGHT) ? mgR : mgB;
+
+        int cdB = MainActivity.clampCeilingDb(prefs.getInt(MainActivity.KEY_CEILING_DB, 0));
+        int cdL = MainActivity.clampCeilingDb(prefs.getInt(MainActivity.KEY_CEILING_DB_LEFT, cdB));
+        int cdR = MainActivity.clampCeilingDb(prefs.getInt(MainActivity.KEY_CEILING_DB_RIGHT, cdB));
+        int cd = (currentChannelMode == MainActivity.CHANNEL_MODE_LEFT) ? cdL
+                : (currentChannelMode == MainActivity.CHANNEL_MODE_RIGHT) ? cdR : cdB;
+
         ToneTemplate target = null;
         for (ToneTemplate t : templates) {
             if (t.name.equalsIgnoreCase(name)) {
@@ -383,8 +486,14 @@ public class PresetActivity extends Activity {
             System.arraycopy(currentGains, 0, target.gains, 0, MainActivity.BAND_COUNT);
             System.arraycopy(currentGainsL, 0, target.gainsL, 0, MainActivity.BAND_COUNT);
             System.arraycopy(currentGainsR, 0, target.gainsR, 0, MainActivity.BAND_COUNT);
+            target.masterGain = mg;
+            target.masterGainL = mgL;
+            target.masterGainR = mgR;
+            target.ceilingDb = cd;
+            target.ceilingDbL = cdL;
+            target.ceilingDbR = cdR;
         } else {
-            target = new ToneTemplate(name, currentGains, currentGainsL, currentGainsR, true, false);
+            target = new ToneTemplate(name, currentGains, currentGainsL, currentGainsR, mg, mgL, mgR, cd, cdL, cdR, true, false);
             templates.add(target);
         }
 

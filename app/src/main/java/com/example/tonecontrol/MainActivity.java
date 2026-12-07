@@ -18,7 +18,6 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
-import android.widget.Switch;
 import android.widget.TextView;
 
 public class MainActivity extends Activity {
@@ -34,9 +33,6 @@ public class MainActivity extends Activity {
     public static final String KEY_MASTER_GAIN_DB_LEFT = "master_gain_db_l";
     public static final String KEY_MASTER_GAIN_DB_RIGHT = "master_gain_db_r";
 
-    public static final String KEY_CEILING_ENABLED = "ceiling_enabled";
-    public static final String KEY_CEILING_ENABLED_LEFT = "ceiling_enabled_l";
-    public static final String KEY_CEILING_ENABLED_RIGHT = "ceiling_enabled_r";
     public static final String KEY_CEILING_DB = "ceiling_db";
     public static final String KEY_CEILING_DB_LEFT = "ceiling_db_l";
     public static final String KEY_CEILING_DB_RIGHT = "ceiling_db_r";
@@ -94,7 +90,6 @@ public class MainActivity extends Activity {
     private PillSliderView sliderMasterGain;
     private boolean isUpdatingMasterGain = false;
 
-    private Switch switchCeilingEnabled;
     private LinearLayout pillCeiling;
     private EditText editCeilingDb;
     private TextView unitCeiling;
@@ -137,7 +132,6 @@ public class MainActivity extends Activity {
         sliderMasterGain = findViewById(R.id.slider_master_gain);
         sliderMasterGain.setRange(MIN_DB, MAX_DB);
 
-        switchCeilingEnabled = findViewById(R.id.switch_ceiling_enabled);
         pillCeiling = findViewById(R.id.pill_ceiling);
         editCeilingDb = findViewById(R.id.edit_ceiling_db);
         unitCeiling = findViewById(R.id.unit_ceiling);
@@ -200,6 +194,41 @@ public class MainActivity extends Activity {
         refreshUiForCurrentChannel();
     }
 
+    @Override
+    protected void onPause() {
+        super.onPause();
+        SharedPreferences.Editor editor = prefs.edit();
+        for (int b = 0; b < BAND_COUNT; b++) {
+            int val = clampDb(seekBars[b].getValue());
+            if (currentChannelMode == CHANNEL_MODE_LEFT) {
+                editor.putInt(BAND_KEYS_LEFT[b], val);
+            } else if (currentChannelMode == CHANNEL_MODE_RIGHT) {
+                editor.putInt(BAND_KEYS_RIGHT[b], val);
+            } else {
+                editor.putInt(BAND_KEYS[b], val);
+                editor.putInt(BAND_KEYS_LEFT[b], val);
+                editor.putInt(BAND_KEYS_RIGHT[b], val);
+            }
+        }
+        int mg = clampDb(sliderMasterGain.getValue());
+        int cd = clampCeilingDb(sliderCeiling.getValue());
+        if (currentChannelMode == CHANNEL_MODE_LEFT) {
+            editor.putInt(KEY_MASTER_GAIN_DB_LEFT, mg);
+            editor.putInt(KEY_CEILING_DB_LEFT, cd);
+        } else if (currentChannelMode == CHANNEL_MODE_RIGHT) {
+            editor.putInt(KEY_MASTER_GAIN_DB_RIGHT, mg);
+            editor.putInt(KEY_CEILING_DB_RIGHT, cd);
+        } else {
+            editor.putInt(KEY_MASTER_GAIN_DB, mg);
+            editor.putInt(KEY_MASTER_GAIN_DB_LEFT, mg);
+            editor.putInt(KEY_MASTER_GAIN_DB_RIGHT, mg);
+            editor.putInt(KEY_CEILING_DB, cd);
+            editor.putInt(KEY_CEILING_DB_LEFT, cd);
+            editor.putInt(KEY_CEILING_DB_RIGHT, cd);
+        }
+        editor.commit();
+    }
+
     private void ensureChannelPrefsInitialized() {
         SharedPreferences.Editor editor = prefs.edit();
         boolean changed = false;
@@ -222,16 +251,6 @@ public class MainActivity extends Activity {
         }
         if (!prefs.contains(KEY_MASTER_GAIN_DB_RIGHT)) {
             editor.putInt(KEY_MASTER_GAIN_DB_RIGHT, baseMasterGain);
-            changed = true;
-        }
-
-        boolean baseCeilingEnabled = prefs.getBoolean(KEY_CEILING_ENABLED, false);
-        if (!prefs.contains(KEY_CEILING_ENABLED_LEFT)) {
-            editor.putBoolean(KEY_CEILING_ENABLED_LEFT, baseCeilingEnabled);
-            changed = true;
-        }
-        if (!prefs.contains(KEY_CEILING_ENABLED_RIGHT)) {
-            editor.putBoolean(KEY_CEILING_ENABLED_RIGHT, baseCeilingEnabled);
             changed = true;
         }
 
@@ -306,18 +325,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    private boolean getSavedCeilingEnabledForCurrentMode() {
-        boolean fallback = prefs.getBoolean(KEY_CEILING_ENABLED, false);
-        if (currentChannelMode == CHANNEL_MODE_LEFT) {
-            return prefs.getBoolean(KEY_CEILING_ENABLED_LEFT, fallback);
-        } else if (currentChannelMode == CHANNEL_MODE_RIGHT) {
-            return prefs.getBoolean(KEY_CEILING_ENABLED_RIGHT, fallback);
-        } else {
-            boolean left = prefs.getBoolean(KEY_CEILING_ENABLED_LEFT, fallback);
-            return prefs.getBoolean(KEY_CEILING_ENABLED, left);
-        }
-    }
-
     private int getSavedCeilingDbForCurrentMode() {
         int fallback = clampCeilingDb(prefs.getInt(KEY_CEILING_DB, 0));
         if (currentChannelMode == CHANNEL_MODE_LEFT) {
@@ -360,10 +367,8 @@ public class MainActivity extends Activity {
         updatePillAppearance(pillMasterGain, editMasterGainDb, unitMasterGain, masterGain);
         isUpdatingMasterGain = false;
 
-        boolean ceilingEnabled = getSavedCeilingEnabledForCurrentMode();
         int ceilingDb = getSavedCeilingDbForCurrentMode();
         isUpdatingCeiling = true;
-        switchCeilingEnabled.setChecked(ceilingEnabled);
         sliderCeiling.setValue(ceilingDb);
         String ceilingText = formatDbText(ceilingDb);
         editCeilingDb.setText(ceilingText);
@@ -419,14 +424,19 @@ public class MainActivity extends Activity {
 
             if (currentChannelMode == CHANNEL_MODE_LEFT) {
                 editor.putInt(KEY_MASTER_GAIN_DB_LEFT, 0);
+                editor.putInt(KEY_CEILING_DB_LEFT, 0);
                 editor.putString(KEY_SELECTED_PRESET_LEFT, "Neutral");
             } else if (currentChannelMode == CHANNEL_MODE_RIGHT) {
                 editor.putInt(KEY_MASTER_GAIN_DB_RIGHT, 0);
+                editor.putInt(KEY_CEILING_DB_RIGHT, 0);
                 editor.putString(KEY_SELECTED_PRESET_RIGHT, "Neutral");
             } else {
                 editor.putInt(KEY_MASTER_GAIN_DB, 0);
                 editor.putInt(KEY_MASTER_GAIN_DB_LEFT, 0);
                 editor.putInt(KEY_MASTER_GAIN_DB_RIGHT, 0);
+                editor.putInt(KEY_CEILING_DB, 0);
+                editor.putInt(KEY_CEILING_DB_LEFT, 0);
+                editor.putInt(KEY_CEILING_DB_RIGHT, 0);
                 editor.putString(KEY_SELECTED_PRESET_BOTH, "Neutral");
                 editor.putString(KEY_SELECTED_PRESET_LEFT, "Neutral");
                 editor.putString(KEY_SELECTED_PRESET_RIGHT, "Neutral");
@@ -439,6 +449,13 @@ public class MainActivity extends Activity {
             editMasterGainDb.setSelection(1);
             updatePillAppearance(pillMasterGain, editMasterGainDb, unitMasterGain, 0);
             isUpdatingMasterGain = false;
+
+            isUpdatingCeiling = true;
+            sliderCeiling.setValue(0);
+            editCeilingDb.setText("0");
+            editCeilingDb.setSelection(1);
+            updatePillAppearance(pillCeiling, editCeilingDb, unitCeiling, 0);
+            isUpdatingCeiling = false;
 
             textSelectedPreset.setText("Neutral");
             applyAndEnsureBackgroundService();
@@ -472,21 +489,6 @@ public class MainActivity extends Activity {
             editor.putInt(KEY_MASTER_GAIN_DB, clamped);
             editor.putInt(KEY_MASTER_GAIN_DB_LEFT, clamped);
             editor.putInt(KEY_MASTER_GAIN_DB_RIGHT, clamped);
-        }
-        editor.apply();
-        applyAndEnsureBackgroundService();
-    }
-
-    private void saveAndApplyCeilingEnabled(boolean enabled) {
-        SharedPreferences.Editor editor = prefs.edit();
-        if (currentChannelMode == CHANNEL_MODE_LEFT) {
-            editor.putBoolean(KEY_CEILING_ENABLED_LEFT, enabled);
-        } else if (currentChannelMode == CHANNEL_MODE_RIGHT) {
-            editor.putBoolean(KEY_CEILING_ENABLED_RIGHT, enabled);
-        } else {
-            editor.putBoolean(KEY_CEILING_ENABLED, enabled);
-            editor.putBoolean(KEY_CEILING_ENABLED_LEFT, enabled);
-            editor.putBoolean(KEY_CEILING_ENABLED_RIGHT, enabled);
         }
         editor.apply();
         applyAndEnsureBackgroundService();
@@ -569,11 +571,6 @@ public class MainActivity extends Activity {
     }
 
     private void setupCeilingControls() {
-        switchCeilingEnabled.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            if (isUpdatingCeiling) return;
-            saveAndApplyCeilingEnabled(isChecked);
-        });
-
         sliderCeiling.setOnValueChangeListener((value, fromUser) -> {
             if (isUpdatingCeiling || !fromUser) return;
             int dbValue = clampCeilingDb(value);

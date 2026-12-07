@@ -30,10 +30,14 @@ public class ToneControlService extends Service {
     private static final int CHANNEL_LEFT_INDEX = 0;
     private static final int CHANNEL_RIGHT_INDEX = 1;
 
-    private static final float LIMITER_ATTACK_MS = 1.0f;
-    private static final float LIMITER_RELEASE_MS = 60.0f;
-    private static final float LIMITER_RATIO = 10.0f;
-    private static final float LIMITER_POST_GAIN_DB = 0.0f;
+    private static final float MBC_ATTACK_MS = 1.0f;
+    private static final float MBC_RELEASE_MS = 60.0f;
+    private static final float MBC_LIMIT_RATIO = 20.0f;
+    private static final float MBC_BYPASS_RATIO = 1.0f;
+    private static final float MBC_KNEE_WIDTH_DB = 0.0f;
+    private static final float MBC_NOISE_GATE_DB = -96.0f;
+    private static final float MBC_EXPANDER_RATIO = 1.0f;
+    private static final float MBC_GAIN_DB = 0.0f;
 
     private static final SparseArray<DynamicsProcessing> dpSessions = new SparseArray<>();
     private static final SparseArray<Equalizer> eqSessions = new SparseArray<>();
@@ -179,9 +183,9 @@ public class ToneControlService extends Service {
                         DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
                         STEREO_CHANNELS,
                         true, MainActivity.BAND_COUNT,
+                        true, MainActivity.BAND_COUNT,
                         false, 0,
-                        false, 0,
-                        true
+                        false
                 );
                 DynamicsProcessing.Config config = builder.build();
                 dp = new DynamicsProcessing(Integer.MAX_VALUE, sessionId, config);
@@ -236,24 +240,11 @@ public class ToneControlService extends Service {
         int masterGainL = MainActivity.clampDb(prefs.getInt(MainActivity.KEY_MASTER_GAIN_DB_LEFT, fallbackMasterGain));
         int masterGainR = MainActivity.clampDb(prefs.getInt(MainActivity.KEY_MASTER_GAIN_DB_RIGHT, fallbackMasterGain));
 
-        boolean fallbackCeilingEnabled = prefs.getBoolean(MainActivity.KEY_CEILING_ENABLED, false);
-        boolean ceilingEnabledL = prefs.getBoolean(MainActivity.KEY_CEILING_ENABLED_LEFT, fallbackCeilingEnabled);
-        boolean ceilingEnabledR = prefs.getBoolean(MainActivity.KEY_CEILING_ENABLED_RIGHT, fallbackCeilingEnabled);
-
         int fallbackCeilingDb = MainActivity.clampCeilingDb(prefs.getInt(MainActivity.KEY_CEILING_DB, 0));
         int ceilingDbL = MainActivity.clampCeilingDb(prefs.getInt(MainActivity.KEY_CEILING_DB_LEFT, fallbackCeilingDb));
         int ceilingDbR = MainActivity.clampCeilingDb(prefs.getInt(MainActivity.KEY_CEILING_DB_RIGHT, fallbackCeilingDb));
 
-        applyToneToAllSessions(
-                gainsL,
-                gainsR,
-                masterGainL,
-                masterGainR,
-                ceilingEnabledL,
-                ceilingDbL,
-                ceilingEnabledR,
-                ceilingDbR
-        );
+        applyToneToAllSessions(gainsL, gainsR, masterGainL, masterGainR, ceilingDbL, ceilingDbR);
     }
 
     private static void applyToneToAllSessions(
@@ -261,9 +252,7 @@ public class ToneControlService extends Service {
             int[] gainsR,
             int masterGainL,
             int masterGainR,
-            boolean ceilingEnabledL,
             int ceilingDbL,
-            boolean ceilingEnabledR,
             int ceilingDbR
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -283,6 +272,14 @@ public class ToneControlService extends Service {
                             dp.setInputGainAllChannelsTo((clampedMasterL + clampedMasterR) / 2.0f);
                         }
 
+                        int clampedThresholdL = MainActivity.clampCeilingDb(ceilingDbL);
+                        int clampedThresholdR = MainActivity.clampCeilingDb(ceilingDbR);
+                        float ratioL = (clampedThresholdL < 0) ? MBC_LIMIT_RATIO : MBC_BYPASS_RATIO;
+                        float ratioR = (clampedThresholdR < 0) ? MBC_LIMIT_RATIO : MBC_BYPASS_RATIO;
+
+                        int monoThreshold = Math.min(clampedThresholdL, clampedThresholdR);
+                        float monoRatio = (monoThreshold < 0) ? MBC_LIMIT_RATIO : MBC_BYPASS_RATIO;
+
                         for (int i = 0; i < MainActivity.BAND_COUNT; i++) {
                             float cutoff = MainActivity.BAND_CUTOFF_HZ[i];
                             float clampedGainL = (float) MainActivity.clampDb(gainsL[i]);
@@ -292,56 +289,55 @@ public class ToneControlService extends Service {
                                 DynamicsProcessing.EqBand preBandR = new DynamicsProcessing.EqBand(true, cutoff, clampedGainR);
                                 dp.setPreEqBandByChannelIndex(CHANNEL_LEFT_INDEX, i, preBandL);
                                 dp.setPreEqBandByChannelIndex(CHANNEL_RIGHT_INDEX, i, preBandR);
+
+                                DynamicsProcessing.MbcBand mbcBandL = new DynamicsProcessing.MbcBand(
+                                        true,
+                                        cutoff,
+                                        MBC_ATTACK_MS,
+                                        MBC_RELEASE_MS,
+                                        ratioL,
+                                        (float) clampedThresholdL,
+                                        MBC_KNEE_WIDTH_DB,
+                                        MBC_NOISE_GATE_DB,
+                                        MBC_EXPANDER_RATIO,
+                                        MBC_GAIN_DB,
+                                        MBC_GAIN_DB
+                                );
+                                DynamicsProcessing.MbcBand mbcBandR = new DynamicsProcessing.MbcBand(
+                                        true,
+                                        cutoff,
+                                        MBC_ATTACK_MS,
+                                        MBC_RELEASE_MS,
+                                        ratioR,
+                                        (float) clampedThresholdR,
+                                        MBC_KNEE_WIDTH_DB,
+                                        MBC_NOISE_GATE_DB,
+                                        MBC_EXPANDER_RATIO,
+                                        MBC_GAIN_DB,
+                                        MBC_GAIN_DB
+                                );
+                                dp.setMbcBandByChannelIndex(CHANNEL_LEFT_INDEX, i, mbcBandL);
+                                dp.setMbcBandByChannelIndex(CHANNEL_RIGHT_INDEX, i, mbcBandR);
                             } else {
                                 float avgGain = (clampedGainL + clampedGainR) / 2.0f;
                                 DynamicsProcessing.EqBand preBand = new DynamicsProcessing.EqBand(true, cutoff, avgGain);
                                 dp.setPreEqBandAllChannelsTo(i, preBand);
+
+                                DynamicsProcessing.MbcBand mbcBandMono = new DynamicsProcessing.MbcBand(
+                                        true,
+                                        cutoff,
+                                        MBC_ATTACK_MS,
+                                        MBC_RELEASE_MS,
+                                        monoRatio,
+                                        (float) monoThreshold,
+                                        MBC_KNEE_WIDTH_DB,
+                                        MBC_NOISE_GATE_DB,
+                                        MBC_EXPANDER_RATIO,
+                                        MBC_GAIN_DB,
+                                        MBC_GAIN_DB
+                                );
+                                dp.setMbcBandAllChannelsTo(i, mbcBandMono);
                             }
-                        }
-
-                        boolean sameCeiling = (ceilingEnabledL == ceilingEnabledR) && (ceilingDbL == ceilingDbR);
-                        int linkGroupL = 0;
-                        int linkGroupR = sameCeiling ? 0 : 1;
-                        float thresholdL = (float) MainActivity.clampCeilingDb(ceilingDbL);
-                        float thresholdR = (float) MainActivity.clampCeilingDb(ceilingDbR);
-
-                        if (chCount >= STEREO_CHANNELS) {
-                            DynamicsProcessing.Limiter limiterL = new DynamicsProcessing.Limiter(
-                                    true,
-                                    ceilingEnabledL,
-                                    linkGroupL,
-                                    LIMITER_ATTACK_MS,
-                                    LIMITER_RELEASE_MS,
-                                    LIMITER_RATIO,
-                                    thresholdL,
-                                    LIMITER_POST_GAIN_DB
-                            );
-                            DynamicsProcessing.Limiter limiterR = new DynamicsProcessing.Limiter(
-                                    true,
-                                    ceilingEnabledR,
-                                    linkGroupR,
-                                    LIMITER_ATTACK_MS,
-                                    LIMITER_RELEASE_MS,
-                                    LIMITER_RATIO,
-                                    thresholdR,
-                                    LIMITER_POST_GAIN_DB
-                            );
-                            dp.setLimiterByChannelIndex(CHANNEL_LEFT_INDEX, limiterL);
-                            dp.setLimiterByChannelIndex(CHANNEL_RIGHT_INDEX, limiterR);
-                        } else {
-                            boolean monoEnabled = ceilingEnabledL || ceilingEnabledR;
-                            float monoThreshold = Math.min(thresholdL, thresholdR);
-                            DynamicsProcessing.Limiter limiterMono = new DynamicsProcessing.Limiter(
-                                    true,
-                                    monoEnabled,
-                                    0,
-                                    LIMITER_ATTACK_MS,
-                                    LIMITER_RELEASE_MS,
-                                    LIMITER_RATIO,
-                                    monoThreshold,
-                                    LIMITER_POST_GAIN_DB
-                            );
-                            dp.setLimiterAllChannelsTo(limiterMono);
                         }
                     } catch (Exception ignored) {}
                 }
