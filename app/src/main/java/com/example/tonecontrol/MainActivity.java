@@ -27,18 +27,15 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 public class MainActivity extends Activity {
-
     public static final String PREFS_NAME = "tone_control_prefs";
     public static final String KEY_CUSTOM_TEMPLATES = "custom_templates_5band_json";
     public static final String KEY_SELECTED_PRESET_BOTH = "selected_preset_5band_name";
     public static final String KEY_SELECTED_PRESET_LEFT = "selected_preset_5band_name_l";
     public static final String KEY_SELECTED_PRESET_RIGHT = "selected_preset_5band_name_r";
     public static final String KEY_SELECTED_CHANNEL_MODE = "selected_channel_mode";
-
     public static final String KEY_MASTER_GAIN_DB = "master_gain_db";
     public static final String KEY_MASTER_GAIN_DB_LEFT = "master_gain_db_l";
     public static final String KEY_MASTER_GAIN_DB_RIGHT = "master_gain_db_r";
-
     public static final String KEY_CEILING_DB = "ceiling_db";
     public static final String KEY_CEILING_DB_LEFT = "ceiling_db_l";
     public static final String KEY_CEILING_DB_RIGHT = "ceiling_db_r";
@@ -71,7 +68,6 @@ public class MainActivity extends Activity {
     private int currentChannelMode = CHANNEL_MODE_BOTH;
     private TextView btnChannelL, btnChannelLR, btnChannelR;
     private TextView textSelectedPreset;
-
     private final RowHolder gainRow = new RowHolder();
     private final RowHolder thresholdRow = new RowHolder();
     private final RowHolder[] bandRows = new RowHolder[BAND_COUNT];
@@ -83,7 +79,6 @@ public class MainActivity extends Activity {
             getWindow().setStatusBarColor(Ui.BG_SCREEN);
             getWindow().setNavigationBarColor(Ui.BG_SCREEN);
         }
-
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         ensureChannelPrefsInitialized();
         buildUi();
@@ -178,14 +173,17 @@ public class MainActivity extends Activity {
         presetTexts.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams ptLp = Ui.lp(0, -2, 1f);
         ptLp.setMarginStart(p16);
+
         TextView presetLbl = new TextView(this);
         presetLbl.setText("Preset");
         presetLbl.setTextColor(Ui.TEXT_SEC);
         presetLbl.setTextSize(12f);
+
         textSelectedPreset = new TextView(this);
         textSelectedPreset.setTextColor(Ui.TEXT_PRI);
         textSelectedPreset.setTextSize(16f);
         textSelectedPreset.setSingleLine(true);
+
         presetTexts.addView(presetLbl);
         presetTexts.addView(textSelectedPreset);
         presetCard.addView(presetTexts, ptLp);
@@ -193,8 +191,8 @@ public class MainActivity extends Activity {
         ImageView chev = new ImageView(this);
         chev.setImageDrawable(Ui.icon(Ui.IC_CHEVRON, Ui.TEXT_SEC));
         presetCard.addView(chev, Ui.lp(Ui.dp(this, 20), Ui.dp(this, 20)));
-        content.addView(presetCard, Ui.lp(-1, Ui.dp(this, 68)));
 
+        content.addView(presetCard, Ui.lp(-1, Ui.dp(this, 68)));
         content.addView(Ui.space(this, 14));
 
         // Panel 1: Gain & Threshold
@@ -213,26 +211,10 @@ public class MainActivity extends Activity {
             applyAndEnsureBackgroundService();
         });
         content.addView(dynCard, Ui.lp(-1, -2));
-
         content.addView(Ui.space(this, 14));
 
         // Panel 2: Tone Control (5 bands)
         LinearLayout eqCard = makeCard();
-        LinearLayout eqHdr = new LinearLayout(this);
-        eqHdr.setGravity(Gravity.CENTER_VERTICAL);
-        TextView eqTitle = new TextView(this);
-        eqTitle.setText("Tone Control");
-        eqTitle.setTextColor(Ui.TEXT_PRI);
-        eqTitle.setTextSize(18f);
-        eqHdr.addView(eqTitle, Ui.lp(0, -2, 1f));
-        TextView eqGainLbl = new TextView(this);
-        eqGainLbl.setText("Gain");
-        eqGainLbl.setTextColor(Ui.TEXT_SEC);
-        eqGainLbl.setTextSize(12f);
-        eqHdr.addView(eqGainLbl);
-        eqCard.addView(eqHdr);
-        eqCard.addView(Ui.space(this, 14));
-
         for (int b = 0; b < BAND_COUNT; b++) {
             if (b > 0) eqCard.addView(Ui.space(this, 12));
             bandRows[b] = new RowHolder();
@@ -245,7 +227,6 @@ public class MainActivity extends Activity {
             });
         }
         content.addView(eqCard, Ui.lp(-1, -2));
-
         content.addView(Ui.space(this, 14));
 
         // Reset gains button
@@ -315,15 +296,8 @@ public class MainActivity extends Activity {
     }
 
     private void addSliderRow(
-            LinearLayout parent,
-            RowHolder h,
-            String label,
-            int min,
-            int max,
-            String minStr,
-            String maxStr,
-            boolean isBand,
-            IntConsumer onSave
+            LinearLayout parent, RowHolder h, String label, int min, int max,
+            String minStr, String maxStr, boolean isBand, IntConsumer onSave
     ) {
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
@@ -358,6 +332,7 @@ public class MainActivity extends Activity {
         unit.setTextSize(12f);
         LinearLayout.LayoutParams uLp = Ui.lp(-2, -2);
         uLp.setMarginStart(Ui.dp(this, 3));
+
         pill.addView(edit);
         pill.addView(unit, uLp);
         top.addView(pill, Ui.lp(-2, Ui.dp(this, 24)));
@@ -367,8 +342,8 @@ public class MainActivity extends Activity {
         slRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams slRowLp = Ui.lp(-1, -2);
         slRowLp.topMargin = Ui.dp(this, 4);
-
         int w26 = Ui.dp(this, 26);
+
         TextView tvMin = new TextView(this);
         tvMin.setText(minStr);
         tvMin.setTextColor(Ui.TEXT_SEC);
@@ -386,7 +361,6 @@ public class MainActivity extends Activity {
         tvMax.setTextSize(12f);
         tvMax.setGravity(Gravity.END);
         slRow.addView(tvMax, Ui.lp(w26, -2));
-
         parent.addView(slRow, slRowLp);
 
         h.slider = slider;
@@ -404,7 +378,8 @@ public class MainActivity extends Activity {
         edit.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void afterTextChanged(Editable s) {
+            @Override
+            public void afterTextChanged(Editable s) {
                 if (h.updating) return;
                 Integer parsed = parseDbInput(s.toString());
                 if (parsed != null) {
@@ -429,6 +404,7 @@ public class MainActivity extends Activity {
             setRowUi(h, v, true);
             onSave.accept(v);
         };
+
         edit.setOnEditorActionListener((v, actionId, ev) -> {
             if (actionId == EditorInfo.IME_ACTION_DONE) {
                 normalize.run();
@@ -436,6 +412,7 @@ public class MainActivity extends Activity {
             }
             return false;
         });
+
         edit.setOnFocusChangeListener((v, hasFocus) -> {
             if (!hasFocus) normalize.run();
         });
@@ -514,24 +491,24 @@ public class MainActivity extends Activity {
     }
 
     private void refreshUiForCurrentChannel() {
-        String pKey = (currentChannelMode == CHANNEL_MODE_LEFT) ? KEY_SELECTED_PRESET_LEFT
-                : (currentChannelMode == CHANNEL_MODE_RIGHT) ? KEY_SELECTED_PRESET_RIGHT : KEY_SELECTED_PRESET_BOTH;
+        String pKey = (currentChannelMode == CHANNEL_MODE_LEFT) ? KEY_SELECTED_PRESET_LEFT :
+                (currentChannelMode == CHANNEL_MODE_RIGHT) ? KEY_SELECTED_PRESET_RIGHT : KEY_SELECTED_PRESET_BOTH;
         textSelectedPreset.setText(prefs.getString(pKey, prefs.getString(KEY_SELECTED_PRESET_BOTH, "Neutral")));
 
         int mgFb = clampDb(prefs.getInt(KEY_MASTER_GAIN_DB, 0));
-        int mg = (currentChannelMode == CHANNEL_MODE_LEFT) ? clampDb(prefs.getInt(KEY_MASTER_GAIN_DB_LEFT, mgFb))
-                : (currentChannelMode == CHANNEL_MODE_RIGHT) ? clampDb(prefs.getInt(KEY_MASTER_GAIN_DB_RIGHT, mgFb)) : mgFb;
+        int mg = (currentChannelMode == CHANNEL_MODE_LEFT) ? clampDb(prefs.getInt(KEY_MASTER_GAIN_DB_LEFT, mgFb)) :
+                (currentChannelMode == CHANNEL_MODE_RIGHT) ? clampDb(prefs.getInt(KEY_MASTER_GAIN_DB_RIGHT, mgFb)) : mgFb;
         setRowUi(gainRow, mg, true);
 
         int cdFb = clampCeilingDb(prefs.getInt(KEY_CEILING_DB, 0));
-        int cd = (currentChannelMode == CHANNEL_MODE_LEFT) ? clampCeilingDb(prefs.getInt(KEY_CEILING_DB_LEFT, cdFb))
-                : (currentChannelMode == CHANNEL_MODE_RIGHT) ? clampCeilingDb(prefs.getInt(KEY_CEILING_DB_RIGHT, cdFb)) : cdFb;
+        int cd = (currentChannelMode == CHANNEL_MODE_LEFT) ? clampCeilingDb(prefs.getInt(KEY_CEILING_DB_LEFT, cdFb)) :
+                (currentChannelMode == CHANNEL_MODE_RIGHT) ? clampCeilingDb(prefs.getInt(KEY_CEILING_DB_RIGHT, cdFb)) : cdFb;
         setRowUi(thresholdRow, cd, true);
 
         for (int b = 0; b < BAND_COUNT; b++) {
             int fb = clampDb(prefs.getInt(BAND_KEYS[b], 0));
-            int val = (currentChannelMode == CHANNEL_MODE_LEFT) ? clampDb(prefs.getInt(BAND_KEYS_LEFT[b], fb))
-                    : (currentChannelMode == CHANNEL_MODE_RIGHT) ? clampDb(prefs.getInt(BAND_KEYS_RIGHT[b], fb)) : fb;
+            int val = (currentChannelMode == CHANNEL_MODE_LEFT) ? clampDb(prefs.getInt(BAND_KEYS_LEFT[b], fb)) :
+                    (currentChannelMode == CHANNEL_MODE_RIGHT) ? clampDb(prefs.getInt(BAND_KEYS_RIGHT[b], fb)) : fb;
             setRowUi(bandRows[b], val, true);
         }
     }
@@ -541,15 +518,33 @@ public class MainActivity extends Activity {
         boolean changed = false;
         for (int b = 0; b < BAND_COUNT; b++) {
             int base = clampDb(prefs.getInt(BAND_KEYS[b], 0));
-            if (!prefs.contains(BAND_KEYS_LEFT[b])) { ed.putInt(BAND_KEYS_LEFT[b], base); changed = true; }
-            if (!prefs.contains(BAND_KEYS_RIGHT[b])) { ed.putInt(BAND_KEYS_RIGHT[b], base); changed = true; }
+            if (!prefs.contains(BAND_KEYS_LEFT[b])) {
+                ed.putInt(BAND_KEYS_LEFT[b], base);
+                changed = true;
+            }
+            if (!prefs.contains(BAND_KEYS_RIGHT[b])) {
+                ed.putInt(BAND_KEYS_RIGHT[b], base);
+                changed = true;
+            }
         }
         int mg = clampDb(prefs.getInt(KEY_MASTER_GAIN_DB, 0));
-        if (!prefs.contains(KEY_MASTER_GAIN_DB_LEFT)) { ed.putInt(KEY_MASTER_GAIN_DB_LEFT, mg); changed = true; }
-        if (!prefs.contains(KEY_MASTER_GAIN_DB_RIGHT)) { ed.putInt(KEY_MASTER_GAIN_DB_RIGHT, mg); changed = true; }
+        if (!prefs.contains(KEY_MASTER_GAIN_DB_LEFT)) {
+            ed.putInt(KEY_MASTER_GAIN_DB_LEFT, mg);
+            changed = true;
+        }
+        if (!prefs.contains(KEY_MASTER_GAIN_DB_RIGHT)) {
+            ed.putInt(KEY_MASTER_GAIN_DB_RIGHT, mg);
+            changed = true;
+        }
         int cd = clampCeilingDb(prefs.getInt(KEY_CEILING_DB, 0));
-        if (!prefs.contains(KEY_CEILING_DB_LEFT)) { ed.putInt(KEY_CEILING_DB_LEFT, cd); changed = true; }
-        if (!prefs.contains(KEY_CEILING_DB_RIGHT)) { ed.putInt(KEY_CEILING_DB_RIGHT, cd); changed = true; }
+        if (!prefs.contains(KEY_CEILING_DB_LEFT)) {
+            ed.putInt(KEY_CEILING_DB_LEFT, cd);
+            changed = true;
+        }
+        if (!prefs.contains(KEY_CEILING_DB_RIGHT)) {
+            ed.putInt(KEY_CEILING_DB_RIGHT, cd);
+            changed = true;
+        }
         if (changed) ed.apply();
     }
 
@@ -571,15 +566,25 @@ public class MainActivity extends Activity {
         ToneControlService.startOrUpdateService(this, null);
     }
 
-    private static String formatDb(int v) { return v > 0 ? "+" + v : String.valueOf(v); }
+    private static String formatDb(int v) {
+        return v > 0 ? "+" + v : String.valueOf(v);
+    }
 
     private static Integer parseDbInput(String raw) {
         String s = raw.trim();
         if (s.isEmpty() || s.equals("-") || s.equals("+")) return null;
-        try { return Integer.parseInt(s); } catch (NumberFormatException e) { return null; }
+        try {
+            return Integer.parseInt(s);
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
-    public static int clampDb(int v) { return Math.max(MIN_DB, Math.min(MAX_DB, v)); }
+    public static int clampDb(int v) {
+        return Math.max(MIN_DB, Math.min(MAX_DB, v));
+    }
 
-    public static int clampCeilingDb(int v) { return Math.max(MIN_CEILING_DB, Math.min(MAX_CEILING_DB, v)); }
+    public static int clampCeilingDb(int v) {
+        return Math.max(MIN_CEILING_DB, Math.min(MAX_CEILING_DB, v));
+    }
 }
