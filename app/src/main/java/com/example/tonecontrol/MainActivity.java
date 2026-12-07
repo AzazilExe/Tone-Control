@@ -67,6 +67,7 @@ public class MainActivity extends Activity {
 
     private SharedPreferences prefs;
     private int currentChannelMode = CHANNEL_MODE_BOTH;
+    private boolean openingPresets = false;
     private TextView btnChannelL, btnChannelLR, btnChannelR;
     private TextView textSelectedPreset;
 
@@ -93,9 +94,18 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        openingPresets = false;
         currentChannelMode = prefs.getInt(KEY_SELECTED_CHANNEL_MODE, CHANNEL_MODE_BOTH);
         updateChannelChips();
         refreshUiForCurrentChannel();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (!openingPresets && !isChangingConfigurations() && !isFinishing()) {
+            finish();
+        }
     }
 
     @Override
@@ -185,7 +195,7 @@ public class MainActivity extends Activity {
         presetCard.setBackground(Ui.rect(this, Ui.BG_CARD, 20));
         presetCard.setGravity(Gravity.CENTER_VERTICAL);
         presetCard.setPadding(Ui.dp(this, 18), 0, p16, 0);
-        presetCard.setOnClickListener(v -> startActivity(new Intent(this, PresetActivity.class)));
+        presetCard.setOnClickListener(v -> { openingPresets = true; startActivity(new Intent(this, PresetActivity.class)); });
 
         ImageView eqIc = new ImageView(this);
         eqIc.setImageDrawable(Ui.icon(Ui.IC_EQ_BARS, Ui.ACCENT));
