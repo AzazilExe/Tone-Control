@@ -10,13 +10,18 @@ android {
         applicationId "com.example.tonecontrol"
         minSdk 21
         targetSdk 34
-        versionCode 9
-        versionName "1.8"
+        versionCode 10
+        versionName "2.0"
+    }
+
+    buildFeatures {
+        buildConfig false
     }
 
     buildTypes {
         release {
-            minifyEnabled false
+            minifyEnabled true
+            shrinkResources true
             signingConfig signingConfigs.debug
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
@@ -29,5 +34,4 @@ android {
 }
 
 dependencies {
-    // Pure stock Android SDK (no external UI libraries required)
 }

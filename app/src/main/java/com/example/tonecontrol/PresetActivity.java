@@ -10,7 +10,6 @@ import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
-import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -21,6 +20,7 @@ import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupWindow;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -34,61 +34,40 @@ import java.util.List;
 
 public class PresetActivity extends Activity {
 
-    private static class ToneTemplate {
+    private static final class ToneTemplate {
         String name;
-        final int[] gains;
-        final int[] gainsL;
-        final int[] gainsR;
-        int masterGain;
-        int masterGainL;
-        int masterGainR;
-        int ceilingDb;
-        int ceilingDbL;
-        int ceilingDbR;
-        final boolean hasSeparateLR;
-        final boolean builtIn;
+        final int[] gains, gainsL, gainsR;
+        int mg, mgL, mgR, cd, cdL, cdR;
+        final boolean hasLR, builtIn;
 
-        ToneTemplate(String name, int[] gains, boolean builtIn) {
-            this(name, gains, gains, gains, 0, 0, 0, 0, 0, 0, false, builtIn);
+        ToneTemplate(String name, int[] g, boolean builtIn) {
+            this(name, g, g, g, 0, 0, 0, 0, 0, 0, false, builtIn);
         }
 
-        ToneTemplate(
-                String name,
-                int[] gains,
-                int[] gainsL,
-                int[] gainsR,
-                int masterGain,
-                int masterGainL,
-                int masterGainR,
-                int ceilingDb,
-                int ceilingDbL,
-                int ceilingDbR,
-                boolean hasSeparateLR,
-                boolean builtIn
-        ) {
+        ToneTemplate(String name, int[] g, int[] gL, int[] gR, int mg, int mgL, int mgR, int cd, int cdL, int cdR, boolean hasLR, boolean builtIn) {
             this.name = name;
             this.gains = new int[MainActivity.BAND_COUNT];
             this.gainsL = new int[MainActivity.BAND_COUNT];
             this.gainsR = new int[MainActivity.BAND_COUNT];
             for (int i = 0; i < MainActivity.BAND_COUNT; i++) {
-                int base = (gains != null && i < gains.length) ? MainActivity.clampDb(gains[i]) : 0;
-                this.gains[i] = base;
-                this.gainsL[i] = (gainsL != null && i < gainsL.length) ? MainActivity.clampDb(gainsL[i]) : base;
-                this.gainsR[i] = (gainsR != null && i < gainsR.length) ? MainActivity.clampDb(gainsR[i]) : base;
+                int b = (g != null && i < g.length) ? MainActivity.clampDb(g[i]) : 0;
+                this.gains[i] = b;
+                this.gainsL[i] = (gL != null && i < gL.length) ? MainActivity.clampDb(gL[i]) : b;
+                this.gainsR[i] = (gR != null && i < gR.length) ? MainActivity.clampDb(gR[i]) : b;
             }
-            this.masterGain = MainActivity.clampDb(masterGain);
-            this.masterGainL = MainActivity.clampDb(masterGainL);
-            this.masterGainR = MainActivity.clampDb(masterGainR);
-            this.ceilingDb = MainActivity.clampCeilingDb(ceilingDb);
-            this.ceilingDbL = MainActivity.clampCeilingDb(ceilingDbL);
-            this.ceilingDbR = MainActivity.clampCeilingDb(ceilingDbR);
-            this.hasSeparateLR = hasSeparateLR;
+            this.mg = MainActivity.clampDb(mg);
+            this.mgL = MainActivity.clampDb(mgL);
+            this.mgR = MainActivity.clampDb(mgR);
+            this.cd = MainActivity.clampCeilingDb(cd);
+            this.cdL = MainActivity.clampCeilingDb(cdL);
+            this.cdR = MainActivity.clampCeilingDb(cdR);
+            this.hasLR = hasLR;
             this.builtIn = builtIn;
         }
     }
 
     private SharedPreferences prefs;
-    private int currentChannelMode = MainActivity.CHANNEL_MODE_BOTH;
+    private int mode;
     private final List<ToneTemplate> templates = new ArrayList<>();
     private LinearLayout listContainer;
 
@@ -96,38 +75,79 @@ public class PresetActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setStatusBarColor(0xFF18191E);
-            getWindow().setNavigationBarColor(0xFF18191E);
+            getWindow().setStatusBarColor(Ui.BG_SCREEN);
+            getWindow().setNavigationBarColor(Ui.BG_SCREEN);
         }
-        setContentView(R.layout.activity_preset);
 
         prefs = getSharedPreferences(MainActivity.PREFS_NAME, MODE_PRIVATE);
-        currentChannelMode = prefs.getInt(MainActivity.KEY_SELECTED_CHANNEL_MODE, MainActivity.CHANNEL_MODE_BOTH);
+        mode = prefs.getInt(MainActivity.KEY_SELECTED_CHANNEL_MODE, MainActivity.CHANNEL_MODE_BOTH);
 
-        listContainer = findViewById(R.id.preset_list_container);
-        ImageButton btnBack = findViewById(R.id.btn_preset_back);
-        btnBack.setOnClickListener(v -> finish());
-
-        ImageButton fabAdd = findViewById(R.id.fab_add_preset);
-        fabAdd.setOnClickListener(v -> showPresetNameDialog(null));
-
+        buildUi();
         loadTemplates();
         renderList();
     }
 
-    private String getPresetKeyForCurrentMode() {
-        if (currentChannelMode == MainActivity.CHANNEL_MODE_LEFT) {
-            return MainActivity.KEY_SELECTED_PRESET_LEFT;
-        } else if (currentChannelMode == MainActivity.CHANNEL_MODE_RIGHT) {
-            return MainActivity.KEY_SELECTED_PRESET_RIGHT;
-        } else {
-            return MainActivity.KEY_SELECTED_PRESET_BOTH;
+    private void buildUi() {
+        int p16 = Ui.dp(this, 16);
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Ui.BG_SCREEN);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setPadding(p16, 0, p16, 0);
+        topBar.setLayoutParams(Ui.lp(-1, Ui.dp(this, 64)));
+
+        ImageButton btnBack = new ImageButton(this);
+        btnBack.setBackground(Ui.oval(Ui.BG_BACK));
+        btnBack.setImageDrawable(Ui.icon(Ui.IC_BACK, Ui.TEXT_PRI));
+        int p9 = Ui.dp(this, 9);
+        btnBack.setPadding(p9, p9, p9, p9);
+        btnBack.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        btnBack.setOnClickListener(v -> finish());
+        topBar.addView(btnBack, Ui.lp(Ui.dp(this, 40), Ui.dp(this, 40)));
+
+        TextView title = new TextView(this);
+        title.setText("Preset");
+        title.setTextColor(Ui.TEXT_PRI);
+        title.setTextSize(21f);
+        LinearLayout.LayoutParams tLp = Ui.lp(-2, -2);
+        tLp.setMarginStart(p16);
+        topBar.addView(title, tLp);
+        col.addView(topBar);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setClipToPadding(false);
+        scroll.setPadding(p16, Ui.dp(this, 4), p16, Ui.dp(this, 96));
+        listContainer = new LinearLayout(this);
+        listContainer.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(listContainer, new ViewGroup.LayoutParams(-1, -2));
+        col.addView(scroll, Ui.lp(-1, 0, 1f));
+        root.addView(col, new FrameLayout.LayoutParams(-1, -1));
+
+        ImageButton fab = new ImageButton(this);
+        fab.setBackground(Ui.rect(this, Ui.BG_FAB, 16));
+        fab.setImageDrawable(Ui.icon(Ui.IC_ADD, Ui.TEXT_PRI));
+        fab.setPadding(p16, p16, p16, p16);
+        fab.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            fab.setElevation(Ui.dp(this, 6));
         }
+        fab.setOnClickListener(v -> showNameDialog(null));
+        FrameLayout.LayoutParams fabLp = new FrameLayout.LayoutParams(Ui.dp(this, 56), Ui.dp(this, 56), Gravity.BOTTOM | Gravity.END);
+        fabLp.setMargins(0, 0, p16, Ui.dp(this, 20));
+        root.addView(fab, fabLp);
+
+        setContentView(root);
     }
 
-    private String getSelectedPresetName() {
-        String fallback = prefs.getString(MainActivity.KEY_SELECTED_PRESET_BOTH, "Neutral");
-        return prefs.getString(getPresetKeyForCurrentMode(), fallback);
+    private String getSelectedName() {
+        String key = (mode == MainActivity.CHANNEL_MODE_LEFT) ? MainActivity.KEY_SELECTED_PRESET_LEFT
+                : (mode == MainActivity.CHANNEL_MODE_RIGHT) ? MainActivity.KEY_SELECTED_PRESET_RIGHT
+                : MainActivity.KEY_SELECTED_PRESET_BOTH;
+        return prefs.getString(key, prefs.getString(MainActivity.KEY_SELECTED_PRESET_BOTH, "Neutral"));
     }
 
     private void loadTemplates() {
@@ -137,342 +157,346 @@ public class PresetActivity extends Activity {
         templates.add(new ToneTemplate("FixSharp", new int[]{0, 0, 0, -4, 0}, true));
         templates.add(new ToneTemplate("FixBoth", new int[]{0, -4, 0, -4, 0}, true));
 
-        List<ToneTemplate> customList = new ArrayList<>();
-        String rawJson = prefs.getString(MainActivity.KEY_CUSTOM_TEMPLATES, "[]");
+        List<ToneTemplate> custom = new ArrayList<>();
         try {
-            JSONArray array = new JSONArray(rawJson);
-            for (int i = 0; i < array.length(); i++) {
-                JSONObject obj = array.getJSONObject(i);
-                String name = obj.optString("name", "").trim();
-                if (!name.isEmpty()) {
-                    int[] gains = new int[MainActivity.BAND_COUNT];
-                    int[] gainsL = new int[MainActivity.BAND_COUNT];
-                    int[] gainsR = new int[MainActivity.BAND_COUNT];
-                    JSONArray gainsArr = obj.optJSONArray("gains");
-                    if (gainsArr != null) {
-                        for (int b = 0; b < MainActivity.BAND_COUNT; b++) {
-                            gains[b] = MainActivity.clampDb(gainsArr.optInt(b, 0));
-                        }
-                    }
-                    JSONArray gainsLArr = obj.optJSONArray("gains_l");
-                    JSONArray gainsRArr = obj.optJSONArray("gains_r");
-                    boolean hasLR = (gainsLArr != null && gainsRArr != null);
-                    for (int b = 0; b < MainActivity.BAND_COUNT; b++) {
-                        gainsL[b] = (gainsLArr != null) ? MainActivity.clampDb(gainsLArr.optInt(b, gains[b])) : gains[b];
-                        gainsR[b] = (gainsRArr != null) ? MainActivity.clampDb(gainsRArr.optInt(b, gains[b])) : gains[b];
-                    }
-
-                    int mg = MainActivity.clampDb(obj.optInt("master_gain", 0));
-                    int mgL = MainActivity.clampDb(obj.optInt("master_gain_l", mg));
-                    int mgR = MainActivity.clampDb(obj.optInt("master_gain_r", mg));
-                    int cd = MainActivity.clampCeilingDb(obj.optInt("ceiling_db", 0));
-                    int cdL = MainActivity.clampCeilingDb(obj.optInt("ceiling_db_l", cd));
-                    int cdR = MainActivity.clampCeilingDb(obj.optInt("ceiling_db_r", cd));
-
-                    customList.add(new ToneTemplate(name, gains, gainsL, gainsR, mg, mgL, mgR, cd, cdL, cdR, hasLR, false));
+            JSONArray arr = new JSONArray(prefs.getString(MainActivity.KEY_CUSTOM_TEMPLATES, "[]"));
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                String name = o.optString("name", "").trim();
+                if (name.isEmpty()) continue;
+                int[] g = new int[MainActivity.BAND_COUNT], gL = new int[MainActivity.BAND_COUNT], gR = new int[MainActivity.BAND_COUNT];
+                JSONArray gA = o.optJSONArray("gains"), lA = o.optJSONArray("gains_l"), rA = o.optJSONArray("gains_r");
+                for (int b = 0; b < MainActivity.BAND_COUNT; b++) {
+                    g[b] = gA != null ? MainActivity.clampDb(gA.optInt(b, 0)) : 0;
+                    gL[b] = lA != null ? MainActivity.clampDb(lA.optInt(b, g[b])) : g[b];
+                    gR[b] = rA != null ? MainActivity.clampDb(rA.optInt(b, g[b])) : g[b];
                 }
+                int mg = MainActivity.clampDb(o.optInt("master_gain", 0));
+                int cd = MainActivity.clampCeilingDb(o.optInt("ceiling_db", 0));
+                custom.add(new ToneTemplate(name, g, gL, gR, mg,
+                        MainActivity.clampDb(o.optInt("master_gain_l", mg)),
+                        MainActivity.clampDb(o.optInt("master_gain_r", mg)),
+                        cd,
+                        MainActivity.clampCeilingDb(o.optInt("ceiling_db_l", cd)),
+                        MainActivity.clampCeilingDb(o.optInt("ceiling_db_r", cd)),
+                        lA != null && rA != null, false));
             }
         } catch (JSONException ignored) {}
-
-        Collections.sort(customList, (a, b) -> a.name.compareToIgnoreCase(b.name));
-        templates.addAll(customList);
-    }
-
-    private void sortCustomTemplatesInPlace() {
-        List<ToneTemplate> builtIns = new ArrayList<>();
-        List<ToneTemplate> customs = new ArrayList<>();
-        for (ToneTemplate t : templates) {
-            if (t.builtIn) {
-                builtIns.add(t);
-            } else {
-                customs.add(t);
-            }
-        }
-        Collections.sort(customs, (a, b) -> a.name.compareToIgnoreCase(b.name));
-        templates.clear();
-        templates.addAll(builtIns);
-        templates.addAll(customs);
+        Collections.sort(custom, (a, b) -> a.name.compareToIgnoreCase(b.name));
+        templates.addAll(custom);
     }
 
     private void saveCustomTemplates() {
-        sortCustomTemplatesInPlace();
-        JSONArray array = new JSONArray();
-        for (ToneTemplate t : templates) {
-            if (!t.builtIn) {
-                try {
-                    JSONObject obj = new JSONObject();
-                    obj.put("name", t.name);
-                    JSONArray gainsArr = new JSONArray();
-                    JSONArray gainsLArr = new JSONArray();
-                    JSONArray gainsRArr = new JSONArray();
-                    for (int b = 0; b < MainActivity.BAND_COUNT; b++) {
-                        gainsArr.put(t.gains[b]);
-                        gainsLArr.put(t.gainsL[b]);
-                        gainsRArr.put(t.gainsR[b]);
-                    }
-                    obj.put("gains", gainsArr);
-                    obj.put("gains_l", gainsLArr);
-                    obj.put("gains_r", gainsRArr);
-                    obj.put("master_gain", t.masterGain);
-                    obj.put("master_gain_l", t.masterGainL);
-                    obj.put("master_gain_r", t.masterGainR);
-                    obj.put("ceiling_db", t.ceilingDb);
-                    obj.put("ceiling_db_l", t.ceilingDbL);
-                    obj.put("ceiling_db_r", t.ceilingDbR);
-                    array.put(obj);
-                } catch (JSONException ignored) {}
-            }
+        List<ToneTemplate> builtIn = new ArrayList<>(), custom = new ArrayList<>();
+        for (ToneTemplate t : templates) (t.builtIn ? builtIn : custom).add(t);
+        Collections.sort(custom, (a, b) -> a.name.compareToIgnoreCase(b.name));
+        templates.clear();
+        templates.addAll(builtIn);
+        templates.addAll(custom);
+
+        JSONArray arr = new JSONArray();
+        for (ToneTemplate t : custom) {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("name", t.name);
+                JSONArray gA = new JSONArray(), lA = new JSONArray(), rA = new JSONArray();
+                for (int b = 0; b < MainActivity.BAND_COUNT; b++) {
+                    gA.put(t.gains[b]);
+                    lA.put(t.gainsL[b]);
+                    rA.put(t.gainsR[b]);
+                }
+                o.put("gains", gA); o.put("gains_l", lA); o.put("gains_r", rA);
+                o.put("master_gain", t.mg); o.put("master_gain_l", t.mgL); o.put("master_gain_r", t.mgR);
+                o.put("ceiling_db", t.cd); o.put("ceiling_db_l", t.cdL); o.put("ceiling_db_r", t.cdR);
+                arr.put(o);
+            } catch (JSONException ignored) {}
         }
-        prefs.edit().putString(MainActivity.KEY_CUSTOM_TEMPLATES, array.toString()).commit();
+        prefs.edit().putString(MainActivity.KEY_CUSTOM_TEMPLATES, arr.toString()).commit();
     }
 
     private void renderList() {
         listContainer.removeAllViews();
-        String selectedName = getSelectedPresetName();
-        LayoutInflater inflater = LayoutInflater.from(this);
+        String sel = getSelectedName();
+        int h58 = Ui.dp(this, 58), m10 = Ui.dp(this, 10), p18 = Ui.dp(this, 18), p16 = Ui.dp(this, 16), ic20 = Ui.dp(this, 20);
 
         for (ToneTemplate t : templates) {
-            View row = inflater.inflate(R.layout.item_preset, listContainer, false);
-            LinearLayout root = row.findViewById(R.id.preset_item_root);
-            TextView tvName = row.findViewById(R.id.text_preset_item_name);
-            ImageView imgCheck = row.findViewById(R.id.img_preset_selected);
-            ImageButton btnMore = row.findViewById(R.id.btn_preset_more);
+            boolean isSel = t.name.equals(sel);
+            LinearLayout row = new LinearLayout(this);
+            row.setBackground(Ui.rect(this, isSel ? Ui.BG_CARD_SEL : Ui.BG_CARD, 20));
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(p18, 0, m10, 0);
+            LinearLayout.LayoutParams rLp = Ui.lp(-1, h58);
+            rLp.bottomMargin = m10;
 
-            tvName.setText(t.name);
-            boolean isSelected = t.name.equals(selectedName);
-            root.setBackgroundResource(isSelected ? R.drawable.bg_card_selected : R.drawable.bg_card);
-            imgCheck.setVisibility(isSelected ? View.VISIBLE : View.GONE);
-            btnMore.setVisibility(t.builtIn ? View.GONE : View.VISIBLE);
+            ImageView bars = new ImageView(this);
+            bars.setImageDrawable(Ui.icon(Ui.IC_PRESET_BARS, Ui.TEXT_CH_OFF));
+            row.addView(bars, Ui.lp(ic20, ic20));
 
-            root.setOnClickListener(v -> {
-                boolean wasAlreadySelected = t.name.equals(getSelectedPresetName());
-                selectAndApplyTemplate(t);
-                if (wasAlreadySelected) {
-                    Toast.makeText(this, "Reset to " + t.name + " default", Toast.LENGTH_SHORT).show();
-                }
-            });
-            if (!t.builtIn) {
-                btnMore.setOnClickListener(v -> showPresetPopupMenu(btnMore, t));
+            TextView tv = new TextView(this);
+            tv.setText(t.name);
+            tv.setTextColor(Ui.TEXT_PRI);
+            tv.setTextSize(15f);
+            tv.setSingleLine(true);
+            LinearLayout.LayoutParams tvLp = Ui.lp(0, -2, 1f);
+            tvLp.setMarginStart(p16);
+            row.addView(tv, tvLp);
+
+            if (isSel) {
+                ImageView chk = new ImageView(this);
+                chk.setImageDrawable(Ui.icon(Ui.IC_CHECK, Ui.TEXT_PRI));
+                LinearLayout.LayoutParams cLp = Ui.lp(ic20, ic20);
+                cLp.setMarginEnd(Ui.dp(this, 8));
+                row.addView(chk, cLp);
             }
-            listContainer.addView(row);
+
+            if (!t.builtIn) {
+                ImageButton more = new ImageButton(this);
+                more.setBackground(null);
+                more.setImageDrawable(Ui.icon(Ui.IC_MORE, Ui.TEXT_PRI));
+                int p8 = Ui.dp(this, 8);
+                more.setPadding(p8, p8, p8, p8);
+                more.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+                more.setOnClickListener(v -> showPopupMenu(more, t));
+                row.addView(more, Ui.lp(Ui.dp(this, 36), Ui.dp(this, 36)));
+            }
+
+            row.setOnClickListener(v -> {
+                boolean same = t.name.equals(getSelectedName());
+                applyTemplate(t);
+                if (same) Toast.makeText(this, "Reset to " + t.name + " default", Toast.LENGTH_SHORT).show();
+            });
+            listContainer.addView(row, rLp);
         }
     }
 
-    private void selectAndApplyTemplate(ToneTemplate template) {
-        SharedPreferences.Editor editor = prefs.edit();
-        if (currentChannelMode == MainActivity.CHANNEL_MODE_BOTH) {
-            editor.putString(MainActivity.KEY_SELECTED_PRESET_BOTH, template.name);
-            editor.putString(MainActivity.KEY_SELECTED_PRESET_LEFT, template.name);
-            editor.putString(MainActivity.KEY_SELECTED_PRESET_RIGHT, template.name);
-        } else if (currentChannelMode == MainActivity.CHANNEL_MODE_LEFT) {
-            editor.putString(MainActivity.KEY_SELECTED_PRESET_LEFT, template.name);
+    private void applyTemplate(ToneTemplate t) {
+        SharedPreferences.Editor ed = prefs.edit();
+        if (mode == MainActivity.CHANNEL_MODE_BOTH) {
+            ed.putString(MainActivity.KEY_SELECTED_PRESET_BOTH, t.name);
+            ed.putString(MainActivity.KEY_SELECTED_PRESET_LEFT, t.name);
+            ed.putString(MainActivity.KEY_SELECTED_PRESET_RIGHT, t.name);
         } else {
-            editor.putString(MainActivity.KEY_SELECTED_PRESET_RIGHT, template.name);
+            ed.putString(mode == MainActivity.CHANNEL_MODE_LEFT ? MainActivity.KEY_SELECTED_PRESET_LEFT : MainActivity.KEY_SELECTED_PRESET_RIGHT, t.name);
         }
 
         for (int b = 0; b < MainActivity.BAND_COUNT; b++) {
-            if (currentChannelMode == MainActivity.CHANNEL_MODE_LEFT) {
-                int valL = MainActivity.clampDb(template.hasSeparateLR ? template.gainsL[b] : template.gains[b]);
-                editor.putInt(MainActivity.BAND_KEYS_LEFT[b], valL);
-            } else if (currentChannelMode == MainActivity.CHANNEL_MODE_RIGHT) {
-                int valR = MainActivity.clampDb(template.hasSeparateLR ? template.gainsR[b] : template.gains[b]);
-                editor.putInt(MainActivity.BAND_KEYS_RIGHT[b], valR);
-            } else {
-                int valBoth = MainActivity.clampDb(template.gains[b]);
-                int valL = MainActivity.clampDb(template.hasSeparateLR ? template.gainsL[b] : valBoth);
-                int valR = MainActivity.clampDb(template.hasSeparateLR ? template.gainsR[b] : valBoth);
-                editor.putInt(MainActivity.BAND_KEYS[b], valBoth);
-                editor.putInt(MainActivity.BAND_KEYS_LEFT[b], valL);
-                editor.putInt(MainActivity.BAND_KEYS_RIGHT[b], valR);
+            if (mode == MainActivity.CHANNEL_MODE_LEFT) ed.putInt(MainActivity.BAND_KEYS_LEFT[b], t.hasLR ? t.gainsL[b] : t.gains[b]);
+            else if (mode == MainActivity.CHANNEL_MODE_RIGHT) ed.putInt(MainActivity.BAND_KEYS_RIGHT[b], t.hasLR ? t.gainsR[b] : t.gains[b]);
+            else {
+                ed.putInt(MainActivity.BAND_KEYS[b], t.gains[b]);
+                ed.putInt(MainActivity.BAND_KEYS_LEFT[b], t.hasLR ? t.gainsL[b] : t.gains[b]);
+                ed.putInt(MainActivity.BAND_KEYS_RIGHT[b], t.hasLR ? t.gainsR[b] : t.gains[b]);
             }
         }
-
-        if (currentChannelMode == MainActivity.CHANNEL_MODE_LEFT) {
-            editor.putInt(MainActivity.KEY_MASTER_GAIN_DB_LEFT, MainActivity.clampDb(template.hasSeparateLR ? template.masterGainL : template.masterGain));
-            editor.putInt(MainActivity.KEY_CEILING_DB_LEFT, MainActivity.clampCeilingDb(template.hasSeparateLR ? template.ceilingDbL : template.ceilingDb));
-        } else if (currentChannelMode == MainActivity.CHANNEL_MODE_RIGHT) {
-            editor.putInt(MainActivity.KEY_MASTER_GAIN_DB_RIGHT, MainActivity.clampDb(template.hasSeparateLR ? template.masterGainR : template.masterGain));
-            editor.putInt(MainActivity.KEY_CEILING_DB_RIGHT, MainActivity.clampCeilingDb(template.hasSeparateLR ? template.ceilingDbR : template.ceilingDb));
+        if (mode == MainActivity.CHANNEL_MODE_LEFT) {
+            ed.putInt(MainActivity.KEY_MASTER_GAIN_DB_LEFT, t.hasLR ? t.mgL : t.mg);
+            ed.putInt(MainActivity.KEY_CEILING_DB_LEFT, t.hasLR ? t.cdL : t.cd);
+        } else if (mode == MainActivity.CHANNEL_MODE_RIGHT) {
+            ed.putInt(MainActivity.KEY_MASTER_GAIN_DB_RIGHT, t.hasLR ? t.mgR : t.mg);
+            ed.putInt(MainActivity.KEY_CEILING_DB_RIGHT, t.hasLR ? t.cdR : t.cd);
         } else {
-            int mgBoth = MainActivity.clampDb(template.masterGain);
-            int mgL = MainActivity.clampDb(template.hasSeparateLR ? template.masterGainL : mgBoth);
-            int mgR = MainActivity.clampDb(template.hasSeparateLR ? template.masterGainR : mgBoth);
-            editor.putInt(MainActivity.KEY_MASTER_GAIN_DB, mgBoth);
-            editor.putInt(MainActivity.KEY_MASTER_GAIN_DB_LEFT, mgL);
-            editor.putInt(MainActivity.KEY_MASTER_GAIN_DB_RIGHT, mgR);
-
-            int cdBoth = MainActivity.clampCeilingDb(template.ceilingDb);
-            int cdL = MainActivity.clampCeilingDb(template.hasSeparateLR ? template.ceilingDbL : cdBoth);
-            int cdR = MainActivity.clampCeilingDb(template.hasSeparateLR ? template.ceilingDbR : cdBoth);
-            editor.putInt(MainActivity.KEY_CEILING_DB, cdBoth);
-            editor.putInt(MainActivity.KEY_CEILING_DB_LEFT, cdL);
-            editor.putInt(MainActivity.KEY_CEILING_DB_RIGHT, cdR);
+            ed.putInt(MainActivity.KEY_MASTER_GAIN_DB, t.mg);
+            ed.putInt(MainActivity.KEY_MASTER_GAIN_DB_LEFT, t.hasLR ? t.mgL : t.mg);
+            ed.putInt(MainActivity.KEY_MASTER_GAIN_DB_RIGHT, t.hasLR ? t.mgR : t.mg);
+            ed.putInt(MainActivity.KEY_CEILING_DB, t.cd);
+            ed.putInt(MainActivity.KEY_CEILING_DB_LEFT, t.hasLR ? t.cdL : t.cd);
+            ed.putInt(MainActivity.KEY_CEILING_DB_RIGHT, t.hasLR ? t.cdR : t.cd);
         }
-
-        editor.commit();
+        ed.commit();
         ToneControlService.applyFromPreferences(this);
         renderList();
     }
 
-    private void showPresetPopupMenu(View anchor, ToneTemplate template) {
-        View popupView = LayoutInflater.from(this).inflate(R.layout.popup_preset_menu, null);
-        final PopupWindow popup = new PopupWindow(
-                popupView,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                true
-        );
+    private void showPopupMenu(View anchor, ToneTemplate t) {
+        LinearLayout menu = new LinearLayout(this);
+        menu.setOrientation(LinearLayout.VERTICAL);
+        menu.setBackground(Ui.rect(this, Ui.BG_SCREEN, 16));
+        menu.setMinimumWidth(Ui.dp(this, 188));
+        int p8 = Ui.dp(this, 8);
+        menu.setPadding(0, p8, 0, p8);
+
+        final PopupWindow popup = new PopupWindow(menu, -2, -2, true);
         popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         popup.setOutsideTouchable(true);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            popup.setElevation(12f);
-        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) popup.setElevation(12f);
 
-        popupView.findViewById(R.id.menu_rename_preset).setOnClickListener(v -> {
+        menu.addView(makeMenuRow(Ui.IC_EDIT, "Rename preset", Ui.TEXT_PRI, () -> { popup.dismiss(); showNameDialog(t); }));
+        menu.addView(makeMenuRow(Ui.IC_DELETE, "Delete preset", Ui.TEXT_DANGER, () -> {
             popup.dismiss();
-            showPresetNameDialog(template);
-        });
+            int pos = templates.indexOf(t);
+            if (pos < 0) return;
+            boolean wasSel = t.name.equals(getSelectedName());
+            templates.remove(pos);
+            saveCustomTemplates();
+            if (wasSel) applyTemplate(templates.get(Math.max(0, Math.min(pos, templates.size() - 1))));
+            else renderList();
+        }));
 
-        popupView.findViewById(R.id.menu_delete_preset).setOnClickListener(v -> {
-            popup.dismiss();
-            deleteTemplate(template);
-        });
-
-        popupView.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
-        int xOff = -popupView.getMeasuredWidth() + anchor.getWidth();
-        int yOff = -anchor.getHeight() - popupView.getMeasuredHeight() + 16;
-        popup.showAsDropDown(anchor, xOff, yOff, Gravity.NO_GRAVITY);
+        menu.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        popup.showAsDropDown(anchor, -menu.getMeasuredWidth() + anchor.getWidth(), -anchor.getHeight() - menu.getMeasuredHeight() + 16, Gravity.NO_GRAVITY);
     }
 
-    private void deleteTemplate(ToneTemplate target) {
-        if (target.builtIn) return;
-        int pos = templates.indexOf(target);
-        if (pos < 0) return;
-
-        String oldSelected = getSelectedPresetName();
-        templates.remove(pos);
-        saveCustomTemplates();
-
-        if (target.name.equals(oldSelected)) {
-            int fallbackPos = Math.max(0, Math.min(pos, templates.size() - 1));
-            selectAndApplyTemplate(templates.get(fallbackPos));
-        } else {
-            renderList();
-        }
+    private LinearLayout makeMenuRow(int ic, String text, int color, Runnable onClick) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 18), 0);
+        row.setLayoutParams(Ui.lp(-1, Ui.dp(this, 46)));
+        ImageView iv = new ImageView(this);
+        iv.setImageDrawable(Ui.icon(ic, color));
+        row.addView(iv, Ui.lp(Ui.dp(this, 20), Ui.dp(this, 20)));
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(color);
+        tv.setTextSize(14f);
+        LinearLayout.LayoutParams lp = Ui.lp(-2, -2);
+        lp.setMarginStart(Ui.dp(this, 14));
+        row.addView(tv, lp);
+        row.setOnClickListener(v -> onClick.run());
+        return row;
     }
 
-    private void showPresetNameDialog(ToneTemplate renameTarget) {
-        final Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dialog.setContentView(R.layout.dialog_preset_name);
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        }
-
-        ImageView icon = dialog.findViewById(R.id.dialog_icon);
-        TextView title = dialog.findViewById(R.id.dialog_title);
-        FrameLayout inputBox = dialog.findViewById(R.id.dialog_input_box);
-        TextView floatingLabel = dialog.findViewById(R.id.dialog_floating_label);
-        EditText editName = dialog.findViewById(R.id.dialog_edit_name);
-        Button btnCancel = dialog.findViewById(R.id.dialog_btn_cancel);
-        Button btnOk = dialog.findViewById(R.id.dialog_btn_ok);
-
+    private void showNameDialog(ToneTemplate renameTarget) {
+        final Dialog dlg = new Dialog(this);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
         boolean isRename = (renameTarget != null);
-        icon.setImageResource(isRename ? R.drawable.ic_edit : R.drawable.ic_add);
-        title.setText(isRename ? R.string.rename_preset : R.string.new_preset);
 
+        int p24 = Ui.dp(this, 24);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.setBackground(Ui.rect(this, Ui.BG_DLG, 28));
+        root.setPadding(p24, p24, p24, p24);
+        root.setLayoutParams(new ViewGroup.LayoutParams(Ui.dp(this, 320), -2));
+
+        ImageView ic = new ImageView(this);
+        ic.setImageDrawable(Ui.icon(isRename ? Ui.IC_EDIT : Ui.IC_ADD, Ui.TEXT_PRI));
+        root.addView(ic, Ui.lp(p24, p24));
+
+        TextView title = new TextView(this);
+        title.setText(isRename ? "Rename preset" : "New preset");
+        title.setTextColor(Ui.TEXT_PRI);
+        title.setTextSize(22f);
+        LinearLayout.LayoutParams tLp = Ui.lp(-2, -2);
+        tLp.topMargin = Ui.dp(this, 14);
+        root.addView(title, tLp);
+
+        FrameLayout fieldWrap = new FrameLayout(this);
+        LinearLayout.LayoutParams fwLp = Ui.lp(-1, -2);
+        fwLp.topMargin = Ui.dp(this, 18);
+
+        FrameLayout box = new FrameLayout(this);
+        box.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 14), 0);
+        FrameLayout.LayoutParams bLp = new FrameLayout.LayoutParams(-1, Ui.dp(this, 52));
+        bLp.topMargin = Ui.dp(this, 8);
+
+        EditText edit = new EditText(this);
+        edit.setBackground(null);
+        edit.setHint("Preset name");
+        edit.setHintTextColor(Ui.TEXT_SEC);
+        edit.setTextColor(Ui.TEXT_PRI);
+        edit.setTextSize(15f);
+        edit.setSingleLine(true);
         if (isRename) {
-            editName.setText(renameTarget.name);
-            editName.setSelection(renameTarget.name.length());
+            edit.setText(renameTarget.name);
+            edit.setSelection(renameTarget.name.length());
         }
+        box.addView(edit, new FrameLayout.LayoutParams(-1, -1));
+        fieldWrap.addView(box, bLp);
 
-        Runnable updateDialogState = () -> {
-            String txt = editName.getText().toString().trim();
-            boolean hasText = !txt.isEmpty();
-            btnOk.setEnabled(hasText);
-            btnOk.setBackgroundResource(hasText ? R.drawable.bg_dialog_btn_enabled : R.drawable.bg_dialog_btn_disabled);
-            btnOk.setTextColor(hasText ? 0xFF18191E : 0xFF6C707D);
-            boolean showLabel = editName.hasFocus() || !editName.getText().toString().isEmpty();
-            floatingLabel.setVisibility(showLabel ? View.VISIBLE : View.GONE);
-            inputBox.setBackgroundResource(editName.hasFocus() ? R.drawable.bg_input_outline_focused : R.drawable.bg_input_outline);
-            floatingLabel.setTextColor(editName.hasFocus() ? 0xFFB7C6ED : 0xFF9EA3B5);
+        TextView flLbl = new TextView(this);
+        flLbl.setText("Preset name");
+        flLbl.setBackgroundColor(Ui.BG_DLG);
+        flLbl.setPadding(Ui.dp(this, 4), 0, Ui.dp(this, 4), 0);
+        flLbl.setTextSize(12f);
+        FrameLayout.LayoutParams flLp = new FrameLayout.LayoutParams(-2, -2);
+        flLp.setMarginStart(Ui.dp(this, 12));
+        fieldWrap.addView(flLbl, flLp);
+        root.addView(fieldWrap, fwLp);
+
+        LinearLayout btns = new LinearLayout(this);
+        btns.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams bsLp = Ui.lp(-1, -2);
+        bsLp.topMargin = p24;
+
+        Button btnCancel = new Button(this);
+        btnCancel.setBackground(null);
+        btnCancel.setText("Cancel");
+        btnCancel.setAllCaps(false);
+        btnCancel.setTextColor(Ui.ACCENT);
+        btnCancel.setTextSize(14f);
+        btns.addView(btnCancel, Ui.lp(-2, Ui.dp(this, 40)));
+
+        Button btnOk = new Button(this);
+        btnOk.setText("OK");
+        btnOk.setAllCaps(false);
+        btnOk.setTextSize(14f);
+        btnOk.setPadding(Ui.dp(this, 20), 0, Ui.dp(this, 20), 0);
+        LinearLayout.LayoutParams okLp = Ui.lp(-2, Ui.dp(this, 40));
+        okLp.setMarginStart(Ui.dp(this, 8));
+        btns.addView(btnOk, okLp);
+        root.addView(btns, bsLp);
+
+        Runnable sync = () -> {
+            boolean ok = !edit.getText().toString().trim().isEmpty();
+            btnOk.setEnabled(ok);
+            btnOk.setBackground(Ui.rect(this, ok ? Ui.ACCENT : Ui.BG_DLG_DIS, 20));
+            btnOk.setTextColor(ok ? Ui.BG_SCREEN : 0xFF6C707D);
+            boolean showLbl = edit.hasFocus() || !edit.getText().toString().isEmpty();
+            flLbl.setVisibility(showLbl ? View.VISIBLE : View.GONE);
+            box.setBackground(Ui.outline(this, edit.hasFocus() ? Ui.ACCENT : 0xFF7A7E8C, edit.hasFocus() ? 1.8f : 1.5f, 6));
+            flLbl.setTextColor(edit.hasFocus() ? Ui.ACCENT : Ui.TEXT_SEC);
         };
-
-        editName.setOnFocusChangeListener((v, hasFocus) -> updateDialogState.run());
-        editName.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {}
-
-            @Override
-            public void afterTextChanged(Editable s) {
-                updateDialogState.run();
-            }
+        edit.setOnFocusChangeListener((v, f) -> sync.run());
+        edit.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) { sync.run(); }
         });
-        updateDialogState.run();
+        sync.run();
 
-        btnCancel.setOnClickListener(v -> dialog.dismiss());
+        btnCancel.setOnClickListener(v -> dlg.dismiss());
         btnOk.setOnClickListener(v -> {
-            String newName = editName.getText().toString().trim();
-            if (newName.isEmpty()) return;
-
+            String name = edit.getText().toString().trim();
+            if (name.isEmpty()) return;
             if (isRename) {
-                String oldName = renameTarget.name;
-                for (ToneTemplate t : templates) {
-                    if (t != renameTarget && t.name.equalsIgnoreCase(newName)) {
-                        return;
-                    }
-                }
-                renameTarget.name = newName;
+                for (ToneTemplate t : templates) if (t != renameTarget && t.name.equalsIgnoreCase(name)) return;
+                String old = renameTarget.name;
+                renameTarget.name = name;
                 saveCustomTemplates();
-                SharedPreferences.Editor editor = prefs.edit();
-                if (oldName.equals(prefs.getString(MainActivity.KEY_SELECTED_PRESET_BOTH, ""))) {
-                    editor.putString(MainActivity.KEY_SELECTED_PRESET_BOTH, newName);
-                }
-                if (oldName.equals(prefs.getString(MainActivity.KEY_SELECTED_PRESET_LEFT, ""))) {
-                    editor.putString(MainActivity.KEY_SELECTED_PRESET_LEFT, newName);
-                }
-                if (oldName.equals(prefs.getString(MainActivity.KEY_SELECTED_PRESET_RIGHT, ""))) {
-                    editor.putString(MainActivity.KEY_SELECTED_PRESET_RIGHT, newName);
-                }
-                editor.commit();
+                SharedPreferences.Editor ed = prefs.edit();
+                if (old.equals(prefs.getString(MainActivity.KEY_SELECTED_PRESET_BOTH, ""))) ed.putString(MainActivity.KEY_SELECTED_PRESET_BOTH, name);
+                if (old.equals(prefs.getString(MainActivity.KEY_SELECTED_PRESET_LEFT, ""))) ed.putString(MainActivity.KEY_SELECTED_PRESET_LEFT, name);
+                if (old.equals(prefs.getString(MainActivity.KEY_SELECTED_PRESET_RIGHT, ""))) ed.putString(MainActivity.KEY_SELECTED_PRESET_RIGHT, name);
+                ed.commit();
                 renderList();
             } else {
-                createNewPresetFromCurrentGains(newName);
+                createPreset(name);
             }
-            dialog.dismiss();
+            dlg.dismiss();
         });
 
-        dialog.show();
+        dlg.setContentView(root);
+        if (dlg.getWindow() != null) dlg.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        dlg.show();
     }
 
-    private void createNewPresetFromCurrentGains(String name) {
-        int[] currentGains = new int[MainActivity.BAND_COUNT];
-        int[] currentGainsL = new int[MainActivity.BAND_COUNT];
-        int[] currentGainsR = new int[MainActivity.BAND_COUNT];
+    private void createPreset(String name) {
+        int[] g = new int[MainActivity.BAND_COUNT], gL = new int[MainActivity.BAND_COUNT], gR = new int[MainActivity.BAND_COUNT];
         for (int b = 0; b < MainActivity.BAND_COUNT; b++) {
-            int valB = MainActivity.clampDb(prefs.getInt(MainActivity.BAND_KEYS[b], 0));
-            int valL = MainActivity.clampDb(prefs.getInt(MainActivity.BAND_KEYS_LEFT[b], valB));
-            int valR = MainActivity.clampDb(prefs.getInt(MainActivity.BAND_KEYS_RIGHT[b], valB));
-            currentGains[b] = (currentChannelMode == MainActivity.CHANNEL_MODE_LEFT) ? valL
-                    : (currentChannelMode == MainActivity.CHANNEL_MODE_RIGHT) ? valR : valB;
-            currentGainsL[b] = valL;
-            currentGainsR[b] = valR;
+            int vB = MainActivity.clampDb(prefs.getInt(MainActivity.BAND_KEYS[b], 0));
+            gL[b] = MainActivity.clampDb(prefs.getInt(MainActivity.BAND_KEYS_LEFT[b], vB));
+            gR[b] = MainActivity.clampDb(prefs.getInt(MainActivity.BAND_KEYS_RIGHT[b], vB));
+            g[b] = mode == MainActivity.CHANNEL_MODE_LEFT ? gL[b] : mode == MainActivity.CHANNEL_MODE_RIGHT ? gR[b] : vB;
         }
-
         int mgB = MainActivity.clampDb(prefs.getInt(MainActivity.KEY_MASTER_GAIN_DB, 0));
         int mgL = MainActivity.clampDb(prefs.getInt(MainActivity.KEY_MASTER_GAIN_DB_LEFT, mgB));
         int mgR = MainActivity.clampDb(prefs.getInt(MainActivity.KEY_MASTER_GAIN_DB_RIGHT, mgB));
-        int mg = (currentChannelMode == MainActivity.CHANNEL_MODE_LEFT) ? mgL
-                : (currentChannelMode == MainActivity.CHANNEL_MODE_RIGHT) ? mgR : mgB;
+        int mg = mode == MainActivity.CHANNEL_MODE_LEFT ? mgL : mode == MainActivity.CHANNEL_MODE_RIGHT ? mgR : mgB;
 
         int cdB = MainActivity.clampCeilingDb(prefs.getInt(MainActivity.KEY_CEILING_DB, 0));
         int cdL = MainActivity.clampCeilingDb(prefs.getInt(MainActivity.KEY_CEILING_DB_LEFT, cdB));
         int cdR = MainActivity.clampCeilingDb(prefs.getInt(MainActivity.KEY_CEILING_DB_RIGHT, cdB));
-        int cd = (currentChannelMode == MainActivity.CHANNEL_MODE_LEFT) ? cdL
-                : (currentChannelMode == MainActivity.CHANNEL_MODE_RIGHT) ? cdR : cdB;
+        int cd = mode == MainActivity.CHANNEL_MODE_LEFT ? cdL : mode == MainActivity.CHANNEL_MODE_RIGHT ? cdR : cdB;
 
         ToneTemplate target = null;
         for (ToneTemplate t : templates) {
@@ -483,21 +507,16 @@ public class PresetActivity extends Activity {
             }
         }
         if (target != null) {
-            System.arraycopy(currentGains, 0, target.gains, 0, MainActivity.BAND_COUNT);
-            System.arraycopy(currentGainsL, 0, target.gainsL, 0, MainActivity.BAND_COUNT);
-            System.arraycopy(currentGainsR, 0, target.gainsR, 0, MainActivity.BAND_COUNT);
-            target.masterGain = mg;
-            target.masterGainL = mgL;
-            target.masterGainR = mgR;
-            target.ceilingDb = cd;
-            target.ceilingDbL = cdL;
-            target.ceilingDbR = cdR;
+            System.arraycopy(g, 0, target.gains, 0, MainActivity.BAND_COUNT);
+            System.arraycopy(gL, 0, target.gainsL, 0, MainActivity.BAND_COUNT);
+            System.arraycopy(gR, 0, target.gainsR, 0, MainActivity.BAND_COUNT);
+            target.mg = mg; target.mgL = mgL; target.mgR = mgR;
+            target.cd = cd; target.cdL = cdL; target.cdR = cdR;
         } else {
-            target = new ToneTemplate(name, currentGains, currentGainsL, currentGainsR, mg, mgL, mgR, cd, cdL, cdR, true, false);
+            target = new ToneTemplate(name, g, gL, gR, mg, mgL, mgR, cd, cdL, cdR, true, false);
             templates.add(target);
         }
-
         saveCustomTemplates();
-        selectAndApplyTemplate(target);
+        applyTemplate(target);
     }
 }

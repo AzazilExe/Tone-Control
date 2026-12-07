@@ -1,2 +1,0 @@
-# Tone Control (5-Band Stereo L/R & Both, Ceiling Limiter, No Notification)
-Stock Android Tone Control (`Lowest`, `Low`, `Mid`, `High`, `Highest`, `-16 dB` to `+16 dB`) with independent channel modes (`Both (L + R)`, `Left (L)`, `Right (R)`), Ceiling / Threshold limiter (`-24 dB` to `0 dB`, API 28+), presets (`Neutral`, `FixMuddy`, `FixSharp`, `FixBoth`), Save/Delete template support, and silent background execution.

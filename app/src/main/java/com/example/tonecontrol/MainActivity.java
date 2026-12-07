@@ -4,20 +4,26 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.text.Editable;
+import android.text.InputFilter;
+import android.text.InputType;
 import android.text.TextWatcher;
-import android.view.KeyEvent;
-import android.view.View;
+import android.view.Gravity;
+import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 public class MainActivity extends Activity {
@@ -42,149 +48,45 @@ public class MainActivity extends Activity {
     public static final int CHANNEL_MODE_RIGHT = 2;
 
     public static final int BAND_COUNT = 5;
-    public static final String[] BAND_KEYS = new String[]{
-            "lowest_db",
-            "low_db",
-            "mid_db",
-            "high_db",
-            "highest_db"
-    };
-
-    public static final String[] BAND_KEYS_LEFT = new String[]{
-            "lowest_db_l",
-            "low_db_l",
-            "mid_db_l",
-            "high_db_l",
-            "highest_db_l"
-    };
-
-    public static final String[] BAND_KEYS_RIGHT = new String[]{
-            "lowest_db_r",
-            "low_db_r",
-            "mid_db_r",
-            "high_db_r",
-            "highest_db_r"
-    };
-
-    public static final float[] BAND_CUTOFF_HZ = new float[]{
-            60.0f,
-            256.0f,
-            1095.0f,
-            4680.0f,
-            20000.0f
-    };
+    public static final String[] BAND_KEYS = {"lowest_db", "low_db", "mid_db", "high_db", "highest_db"};
+    public static final String[] BAND_KEYS_LEFT = {"lowest_db_l", "low_db_l", "mid_db_l", "high_db_l", "highest_db_l"};
+    public static final String[] BAND_KEYS_RIGHT = {"lowest_db_r", "low_db_r", "mid_db_r", "high_db_r", "highest_db_r"};
+    public static final float[] BAND_CUTOFF_HZ = {60f, 256f, 1095f, 4680f, 20000f};
+    private static final String[] BAND_LABELS = {"Lowest", "Low", "Mid", "High", "Highest"};
 
     public static final int MIN_DB = -16;
     public static final int MAX_DB = 16;
-
     public static final int MIN_CEILING_DB = -16;
     public static final int MAX_CEILING_DB = 0;
 
-    private TextView btnChannelLeft;
-    private TextView btnChannelBoth;
-    private TextView btnChannelRight;
-    private TextView textSelectedPreset;
-    private Button btnResetGains;
+    private static final class RowHolder {
+        PillSliderView slider;
+        LinearLayout pill;
+        EditText edit;
+        TextView unit;
+        boolean updating;
+    }
 
-    private LinearLayout pillMasterGain;
-    private EditText editMasterGainDb;
-    private TextView unitMasterGain;
-    private PillSliderView sliderMasterGain;
-    private boolean isUpdatingMasterGain = false;
-
-    private LinearLayout pillCeiling;
-    private EditText editCeilingDb;
-    private TextView unitCeiling;
-    private PillSliderView sliderCeiling;
-    private boolean isUpdatingCeiling = false;
-
-    private final PillSliderView[] seekBars = new PillSliderView[BAND_COUNT];
-    private final LinearLayout[] pillBands = new LinearLayout[BAND_COUNT];
-    private final EditText[] editTexts = new EditText[BAND_COUNT];
-    private final TextView[] unitBands = new TextView[BAND_COUNT];
-    private final boolean[] isUpdatingBand = new boolean[BAND_COUNT];
-
-    private int currentChannelMode = CHANNEL_MODE_BOTH;
     private SharedPreferences prefs;
+    private int currentChannelMode = CHANNEL_MODE_BOTH;
+    private TextView btnChannelL, btnChannelLR, btnChannelR;
+    private TextView textSelectedPreset;
+
+    private final RowHolder gainRow = new RowHolder();
+    private final RowHolder thresholdRow = new RowHolder();
+    private final RowHolder[] bandRows = new RowHolder[BAND_COUNT];
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setStatusBarColor(0xFF18191E);
-            getWindow().setNavigationBarColor(0xFF18191E);
+            getWindow().setStatusBarColor(Ui.BG_SCREEN);
+            getWindow().setNavigationBarColor(Ui.BG_SCREEN);
         }
-        setContentView(R.layout.activity_main);
 
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-
-        ImageButton btnBack = findViewById(R.id.btn_main_back);
-        btnBack.setOnClickListener(v -> finish());
-
-        btnChannelLeft = findViewById(R.id.btn_channel_left);
-        btnChannelBoth = findViewById(R.id.btn_channel_both);
-        btnChannelRight = findViewById(R.id.btn_channel_right);
-        textSelectedPreset = findViewById(R.id.text_selected_preset);
-        View cardPreset = findViewById(R.id.card_preset_selector);
-        cardPreset.setOnClickListener(v -> startActivity(new Intent(this, PresetActivity.class)));
-
-        btnResetGains = findViewById(R.id.btn_reset_gains);
-
-        pillMasterGain = findViewById(R.id.pill_master_gain);
-        editMasterGainDb = findViewById(R.id.edit_master_gain_db);
-        unitMasterGain = findViewById(R.id.unit_master_gain);
-        sliderMasterGain = findViewById(R.id.slider_master_gain);
-        sliderMasterGain.setRange(MIN_DB, MAX_DB);
-
-        pillCeiling = findViewById(R.id.pill_ceiling);
-        editCeilingDb = findViewById(R.id.edit_ceiling_db);
-        unitCeiling = findViewById(R.id.unit_ceiling);
-        sliderCeiling = findViewById(R.id.slider_ceiling);
-        sliderCeiling.setRange(MIN_CEILING_DB, MAX_CEILING_DB);
-
-        int[] seekIds = new int[]{
-                R.id.seek_lowest,
-                R.id.seek_low,
-                R.id.seek_mid,
-                R.id.seek_high,
-                R.id.seek_highest
-        };
-        int[] pillIds = new int[]{
-                R.id.pill_lowest,
-                R.id.pill_low,
-                R.id.pill_mid,
-                R.id.pill_high,
-                R.id.pill_highest
-        };
-        int[] editIds = new int[]{
-                R.id.edit_lowest_db,
-                R.id.edit_low_db,
-                R.id.edit_mid_db,
-                R.id.edit_high_db,
-                R.id.edit_highest_db
-        };
-        int[] unitIds = new int[]{
-                R.id.unit_lowest,
-                R.id.unit_low,
-                R.id.unit_mid,
-                R.id.unit_high,
-                R.id.unit_highest
-        };
-
-        for (int i = 0; i < BAND_COUNT; i++) {
-            seekBars[i] = findViewById(seekIds[i]);
-            seekBars[i].setRange(MIN_DB, MAX_DB);
-            pillBands[i] = findViewById(pillIds[i]);
-            editTexts[i] = findViewById(editIds[i]);
-            unitBands[i] = findViewById(unitIds[i]);
-        }
-
         ensureChannelPrefsInitialized();
-        setupChannelControls();
-        setupMasterGainControls();
-        setupCeilingControls();
-        setupBandControls();
-        setupResetControl();
+        buildUi();
         refreshUiForCurrentChannel();
         requestBatteryOptimizationExemptionIfNeeded();
         applyAndEnsureBackgroundService();
@@ -194,213 +96,461 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         currentChannelMode = prefs.getInt(KEY_SELECTED_CHANNEL_MODE, CHANNEL_MODE_BOTH);
-        updateChannelButtonText();
+        updateChannelChips();
         refreshUiForCurrentChannel();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
-        SharedPreferences.Editor editor = prefs.edit();
+        SharedPreferences.Editor ed = prefs.edit();
         for (int b = 0; b < BAND_COUNT; b++) {
-            int val = clampDb(seekBars[b].getValue());
-            if (currentChannelMode == CHANNEL_MODE_LEFT) {
-                editor.putInt(BAND_KEYS_LEFT[b], val);
-            } else if (currentChannelMode == CHANNEL_MODE_RIGHT) {
-                editor.putInt(BAND_KEYS_RIGHT[b], val);
-            } else {
-                editor.putInt(BAND_KEYS[b], val);
-                editor.putInt(BAND_KEYS_LEFT[b], val);
-                editor.putInt(BAND_KEYS_RIGHT[b], val);
-            }
+            writeBand(ed, b, clampDb(bandRows[b].slider.getValue()));
         }
-        int mg = clampDb(sliderMasterGain.getValue());
-        int cd = clampCeilingDb(sliderCeiling.getValue());
-        if (currentChannelMode == CHANNEL_MODE_LEFT) {
-            editor.putInt(KEY_MASTER_GAIN_DB_LEFT, mg);
-            editor.putInt(KEY_CEILING_DB_LEFT, cd);
-        } else if (currentChannelMode == CHANNEL_MODE_RIGHT) {
-            editor.putInt(KEY_MASTER_GAIN_DB_RIGHT, mg);
-            editor.putInt(KEY_CEILING_DB_RIGHT, cd);
-        } else {
-            editor.putInt(KEY_MASTER_GAIN_DB, mg);
-            editor.putInt(KEY_MASTER_GAIN_DB_LEFT, mg);
-            editor.putInt(KEY_MASTER_GAIN_DB_RIGHT, mg);
-            editor.putInt(KEY_CEILING_DB, cd);
-            editor.putInt(KEY_CEILING_DB_LEFT, cd);
-            editor.putInt(KEY_CEILING_DB_RIGHT, cd);
-        }
-        editor.commit();
+        writeMasterGain(ed, clampDb(gainRow.slider.getValue()));
+        writeCeiling(ed, clampCeilingDb(thresholdRow.slider.getValue()));
+        ed.commit();
     }
 
-    private void ensureChannelPrefsInitialized() {
-        SharedPreferences.Editor editor = prefs.edit();
-        boolean changed = false;
+    private void buildUi() {
+        int p16 = Ui.dp(this, 16);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Ui.BG_SCREEN);
+
+        // Top bar
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setPadding(p16, 0, p16, 0);
+        topBar.setLayoutParams(Ui.lp(-1, Ui.dp(this, 64)));
+
+        ImageButton btnBack = new ImageButton(this);
+        btnBack.setBackground(Ui.oval(Ui.BG_BACK));
+        btnBack.setImageDrawable(Ui.icon(Ui.IC_BACK, Ui.TEXT_PRI));
+        int p9 = Ui.dp(this, 9);
+        btnBack.setPadding(p9, p9, p9, p9);
+        btnBack.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        btnBack.setOnClickListener(v -> finish());
+        topBar.addView(btnBack, Ui.lp(Ui.dp(this, 40), Ui.dp(this, 40)));
+
+        TextView title = new TextView(this);
+        title.setText("Tone Control");
+        title.setTextColor(Ui.TEXT_PRI);
+        title.setTextSize(21f);
+        LinearLayout.LayoutParams tLp = Ui.lp(0, -2, 1f);
+        tLp.setMarginStart(p16);
+        topBar.addView(title, tLp);
+
+        // Segmented channel pill (L | LR | R)
+        LinearLayout chPill = new LinearLayout(this);
+        chPill.setBackground(Ui.rect(this, Ui.BG_CH_PILL, 24));
+        chPill.setGravity(Gravity.CENTER_VERTICAL);
+        int p4 = Ui.dp(this, 4);
+        chPill.setPadding(p4, p4, p4, p4);
+        btnChannelL = makeChChip("L", 13f, CHANNEL_MODE_LEFT);
+        btnChannelLR = makeChChip("LR", 12f, CHANNEL_MODE_BOTH);
+        btnChannelR = makeChChip("R", 13f, CHANNEL_MODE_RIGHT);
+        chPill.addView(btnChannelL);
+        chPill.addView(btnChannelLR);
+        chPill.addView(btnChannelR);
+        topBar.addView(chPill, Ui.lp(-2, Ui.dp(this, 44)));
+        root.addView(topBar);
+
+        // Scrollable content
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(p16, p4, p16, Ui.dp(this, 24));
+
+        // Preset Card
+        LinearLayout presetCard = new LinearLayout(this);
+        presetCard.setBackground(Ui.rect(this, Ui.BG_CARD, 20));
+        presetCard.setGravity(Gravity.CENTER_VERTICAL);
+        presetCard.setPadding(Ui.dp(this, 18), 0, p16, 0);
+        presetCard.setOnClickListener(v -> startActivity(new Intent(this, PresetActivity.class)));
+
+        ImageView eqIc = new ImageView(this);
+        eqIc.setImageDrawable(Ui.icon(Ui.IC_EQ_BARS, Ui.ACCENT));
+        presetCard.addView(eqIc, Ui.lp(Ui.dp(this, 24), Ui.dp(this, 24)));
+
+        LinearLayout presetTexts = new LinearLayout(this);
+        presetTexts.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams ptLp = Ui.lp(0, -2, 1f);
+        ptLp.setMarginStart(p16);
+        TextView presetLbl = new TextView(this);
+        presetLbl.setText("Preset");
+        presetLbl.setTextColor(Ui.TEXT_SEC);
+        presetLbl.setTextSize(12f);
+        textSelectedPreset = new TextView(this);
+        textSelectedPreset.setTextColor(Ui.TEXT_PRI);
+        textSelectedPreset.setTextSize(16f);
+        textSelectedPreset.setSingleLine(true);
+        presetTexts.addView(presetLbl);
+        presetTexts.addView(textSelectedPreset);
+        presetCard.addView(presetTexts, ptLp);
+
+        ImageView chev = new ImageView(this);
+        chev.setImageDrawable(Ui.icon(Ui.IC_CHEVRON, Ui.TEXT_SEC));
+        presetCard.addView(chev, Ui.lp(Ui.dp(this, 20), Ui.dp(this, 20)));
+        content.addView(presetCard, Ui.lp(-1, Ui.dp(this, 68)));
+
+        content.addView(Ui.space(this, 14));
+
+        // Panel 1: Gain & Threshold
+        LinearLayout dynCard = makeCard();
+        addSliderRow(dynCard, gainRow, "Gain", MIN_DB, MAX_DB, "-16", "+16", false, val -> {
+            SharedPreferences.Editor ed = prefs.edit();
+            writeMasterGain(ed, val);
+            ed.apply();
+            applyAndEnsureBackgroundService();
+        });
+        dynCard.addView(Ui.space(this, 12));
+        addSliderRow(dynCard, thresholdRow, "Threshold", MIN_CEILING_DB, MAX_CEILING_DB, "-16", "0", false, val -> {
+            SharedPreferences.Editor ed = prefs.edit();
+            writeCeiling(ed, val);
+            ed.apply();
+            applyAndEnsureBackgroundService();
+        });
+        content.addView(dynCard, Ui.lp(-1, -2));
+
+        content.addView(Ui.space(this, 14));
+
+        // Panel 2: Tone Control (5 bands)
+        LinearLayout eqCard = makeCard();
+        LinearLayout eqHdr = new LinearLayout(this);
+        eqHdr.setGravity(Gravity.CENTER_VERTICAL);
+        TextView eqTitle = new TextView(this);
+        eqTitle.setText("Tone Control");
+        eqTitle.setTextColor(Ui.TEXT_PRI);
+        eqTitle.setTextSize(18f);
+        eqHdr.addView(eqTitle, Ui.lp(0, -2, 1f));
+        TextView eqGainLbl = new TextView(this);
+        eqGainLbl.setText("Gain");
+        eqGainLbl.setTextColor(Ui.TEXT_SEC);
+        eqGainLbl.setTextSize(12f);
+        eqHdr.addView(eqGainLbl);
+        eqCard.addView(eqHdr);
+        eqCard.addView(Ui.space(this, 14));
+
         for (int b = 0; b < BAND_COUNT; b++) {
-            int baseVal = clampDb(prefs.getInt(BAND_KEYS[b], 0));
-            if (!prefs.contains(BAND_KEYS_LEFT[b])) {
-                editor.putInt(BAND_KEYS_LEFT[b], baseVal);
-                changed = true;
-            }
-            if (!prefs.contains(BAND_KEYS_RIGHT[b])) {
-                editor.putInt(BAND_KEYS_RIGHT[b], baseVal);
-                changed = true;
-            }
+            if (b > 0) eqCard.addView(Ui.space(this, 12));
+            bandRows[b] = new RowHolder();
+            final int idx = b;
+            addSliderRow(eqCard, bandRows[b], BAND_LABELS[b], MIN_DB, MAX_DB, "-16", "+16", true, val -> {
+                SharedPreferences.Editor ed = prefs.edit();
+                writeBand(ed, idx, val);
+                ed.apply();
+                applyAndEnsureBackgroundService();
+            });
         }
+        content.addView(eqCard, Ui.lp(-1, -2));
 
-        int baseMasterGain = clampDb(prefs.getInt(KEY_MASTER_GAIN_DB, 0));
-        if (!prefs.contains(KEY_MASTER_GAIN_DB_LEFT)) {
-            editor.putInt(KEY_MASTER_GAIN_DB_LEFT, baseMasterGain);
-            changed = true;
-        }
-        if (!prefs.contains(KEY_MASTER_GAIN_DB_RIGHT)) {
-            editor.putInt(KEY_MASTER_GAIN_DB_RIGHT, baseMasterGain);
-            changed = true;
-        }
+        content.addView(Ui.space(this, 14));
 
-        int baseCeilingDb = clampCeilingDb(prefs.getInt(KEY_CEILING_DB, 0));
-        if (!prefs.contains(KEY_CEILING_DB_LEFT)) {
-            editor.putInt(KEY_CEILING_DB_LEFT, baseCeilingDb);
-            changed = true;
-        }
-        if (!prefs.contains(KEY_CEILING_DB_RIGHT)) {
-            editor.putInt(KEY_CEILING_DB_RIGHT, baseCeilingDb);
-            changed = true;
-        }
+        // Reset gains button
+        Button btnReset = new Button(this);
+        btnReset.setBackground(Ui.outline(this, Ui.STROKE_OUT, 1f, 24f));
+        btnReset.setText("Reset gains");
+        btnReset.setAllCaps(false);
+        btnReset.setTextColor(Ui.TEXT_PRI);
+        btnReset.setTextSize(14f);
+        Drawable resetIc = Ui.icon(Ui.IC_RESET, Ui.TEXT_PRI);
+        int icSz = Ui.dp(this, 18);
+        resetIc.setBounds(0, 0, icSz, icSz);
+        btnReset.setCompoundDrawables(resetIc, null, null, null);
+        btnReset.setCompoundDrawablePadding(Ui.dp(this, 8));
+        btnReset.setPadding(Ui.dp(this, 24), 0, Ui.dp(this, 24), 0);
+        btnReset.setOnClickListener(v -> resetAllGains());
+        content.addView(btnReset, Ui.lp(-1, Ui.dp(this, 46)));
 
-        if (changed) {
-            editor.apply();
-        }
-    }
+        scroll.addView(content, new ViewGroup.LayoutParams(-1, -2));
+        root.addView(scroll, Ui.lp(-1, 0, 1f));
+        setContentView(root);
 
-    private void setupChannelControls() {
         currentChannelMode = prefs.getInt(KEY_SELECTED_CHANNEL_MODE, CHANNEL_MODE_BOTH);
-        updateChannelButtonText();
-        btnChannelLeft.setOnClickListener(v -> selectChannelMode(CHANNEL_MODE_LEFT));
-        btnChannelBoth.setOnClickListener(v -> selectChannelMode(CHANNEL_MODE_BOTH));
-        btnChannelRight.setOnClickListener(v -> selectChannelMode(CHANNEL_MODE_RIGHT));
+        updateChannelChips();
     }
 
-    private void selectChannelMode(int mode) {
-        if (currentChannelMode == mode) return;
-        currentChannelMode = mode;
-        prefs.edit().putInt(KEY_SELECTED_CHANNEL_MODE, currentChannelMode).commit();
-        updateChannelButtonText();
-        refreshUiForCurrentChannel();
+    private LinearLayout makeCard() {
+        int p16 = Ui.dp(this, 16);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(Ui.rect(this, Ui.BG_CARD, 20));
+        card.setPadding(p16, p16, p16, p16);
+        return card;
     }
 
-    private void updateChannelButtonText() {
-        styleChannelChip(btnChannelLeft, currentChannelMode == CHANNEL_MODE_LEFT);
-        styleChannelChip(btnChannelBoth, currentChannelMode == CHANNEL_MODE_BOTH);
-        styleChannelChip(btnChannelRight, currentChannelMode == CHANNEL_MODE_RIGHT);
+    private TextView makeChChip(String label, float sp, int mode) {
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextSize(sp);
+        tv.setTypeface(null, Typeface.BOLD);
+        tv.setGravity(Gravity.CENTER);
+        int sz = Ui.dp(this, 36);
+        tv.setLayoutParams(Ui.lp(sz, sz));
+        tv.setOnClickListener(v -> {
+            if (currentChannelMode == mode) return;
+            currentChannelMode = mode;
+            prefs.edit().putInt(KEY_SELECTED_CHANNEL_MODE, mode).commit();
+            updateChannelChips();
+            refreshUiForCurrentChannel();
+        });
+        return tv;
     }
 
-    private void styleChannelChip(TextView chip, boolean active) {
-        if (active) {
-            chip.setBackgroundResource(R.drawable.bg_channel_item_active);
-            chip.setTextColor(0xFF2F3146);
-        } else {
-            chip.setBackground(null);
-            chip.setTextColor(0xFF8E93A4);
+    private void updateChannelChips() {
+        styleCh(btnChannelL, currentChannelMode == CHANNEL_MODE_LEFT);
+        styleCh(btnChannelLR, currentChannelMode == CHANNEL_MODE_BOTH);
+        styleCh(btnChannelR, currentChannelMode == CHANNEL_MODE_RIGHT);
+    }
+
+    private void styleCh(TextView tv, boolean active) {
+        tv.setBackground(active ? Ui.oval(Ui.ACCENT) : null);
+        tv.setTextColor(active ? Ui.CH_DARK : Ui.TEXT_CH_OFF);
+    }
+
+    private interface IntConsumer {
+        void accept(int val);
+    }
+
+    private void addSliderRow(
+            LinearLayout parent,
+            RowHolder h,
+            String label,
+            int min,
+            int max,
+            String minStr,
+            String maxStr,
+            boolean isBand,
+            IntConsumer onSave
+    ) {
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView tvLabel = new TextView(this);
+        tvLabel.setText(label);
+        tvLabel.setTextColor(Ui.TEXT_PRI);
+        tvLabel.setTextSize(15f);
+        top.addView(tvLabel, Ui.lp(0, -2, 1f));
+
+        LinearLayout pill = new LinearLayout(this);
+        pill.setGravity(Gravity.CENTER);
+        pill.setMinimumWidth(Ui.dp(this, 52));
+        pill.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
+
+        EditText edit = new EditText(this);
+        edit.setBackground(null);
+        edit.setGravity(Gravity.END);
+        edit.setHint("0");
+        edit.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            edit.setImportantForAutofill(EditText.IMPORTANT_FOR_AUTOFILL_NO);
         }
+        edit.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED);
+        edit.setFilters(new InputFilter[]{new InputFilter.LengthFilter(3)});
+        edit.setPadding(0, 0, 0, 0);
+        edit.setSingleLine(true);
+        edit.setTextSize(12f);
+
+        TextView unit = new TextView(this);
+        unit.setText("dB");
+        unit.setTextSize(12f);
+        LinearLayout.LayoutParams uLp = Ui.lp(-2, -2);
+        uLp.setMarginStart(Ui.dp(this, 3));
+        pill.addView(edit);
+        pill.addView(unit, uLp);
+        top.addView(pill, Ui.lp(-2, Ui.dp(this, 24)));
+        parent.addView(top);
+
+        LinearLayout slRow = new LinearLayout(this);
+        slRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams slRowLp = Ui.lp(-1, -2);
+        slRowLp.topMargin = Ui.dp(this, 4);
+
+        int w26 = Ui.dp(this, 26);
+        TextView tvMin = new TextView(this);
+        tvMin.setText(minStr);
+        tvMin.setTextColor(Ui.TEXT_SEC);
+        tvMin.setTextSize(12f);
+        tvMin.setGravity(Gravity.START);
+        slRow.addView(tvMin, Ui.lp(w26, -2));
+
+        PillSliderView slider = new PillSliderView(this);
+        slider.setRange(min, max);
+        slRow.addView(slider, Ui.lp(0, -2, 1f));
+
+        TextView tvMax = new TextView(this);
+        tvMax.setText(maxStr);
+        tvMax.setTextColor(Ui.TEXT_SEC);
+        tvMax.setTextSize(12f);
+        tvMax.setGravity(Gravity.END);
+        slRow.addView(tvMax, Ui.lp(w26, -2));
+
+        parent.addView(slRow, slRowLp);
+
+        h.slider = slider;
+        h.pill = pill;
+        h.edit = edit;
+        h.unit = unit;
+
+        slider.setOnValueChangeListener((value, fromUser) -> {
+            if (h.updating || !fromUser) return;
+            int clamped = Math.max(min, Math.min(max, value));
+            onSave.accept(clamped);
+            setRowUi(h, clamped, false);
+        });
+
+        edit.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) {
+                if (h.updating) return;
+                Integer parsed = parseDbInput(s.toString());
+                if (parsed != null) {
+                    int clamped = Math.max(min, Math.min(max, parsed));
+                    h.updating = true;
+                    slider.setValue(clamped);
+                    if (clamped != parsed) {
+                        String t = formatDb(clamped);
+                        edit.setText(t);
+                        edit.setSelection(t.length());
+                    }
+                    updatePill(h, clamped);
+                    onSave.accept(clamped);
+                    h.updating = false;
+                }
+            }
+        });
+
+        Runnable normalize = () -> {
+            Integer p = parseDbInput(edit.getText().toString());
+            int v = (p != null) ? Math.max(min, Math.min(max, p)) : Math.max(min, Math.min(max, slider.getValue()));
+            setRowUi(h, v, true);
+            onSave.accept(v);
+        };
+        edit.setOnEditorActionListener((v, actionId, ev) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                normalize.run();
+                edit.clearFocus();
+            }
+            return false;
+        });
+        edit.setOnFocusChangeListener((v, hasFocus) -> {
+            if (!hasFocus) normalize.run();
+        });
     }
 
-    private String getPresetKeyForCurrentMode() {
+    private void setRowUi(RowHolder h, int val, boolean updateSlider) {
+        h.updating = true;
+        if (updateSlider) h.slider.setValue(val);
+        String txt = formatDb(val);
+        h.edit.setText(txt);
+        h.edit.setSelection(txt.length());
+        updatePill(h, val);
+        h.updating = false;
+    }
+
+    private void updatePill(RowHolder h, int val) {
+        boolean active = (val != 0);
+        h.pill.setBackground(Ui.rect(this, active ? Ui.BG_PILL_ACT : Ui.BG_PILL, 14));
+        int tc = active ? Ui.TEXT_PILL_ACT : Ui.TEXT_SEC;
+        h.edit.setTextColor(tc);
+        h.unit.setTextColor(tc);
+    }
+
+    private void resetAllGains() {
+        SharedPreferences.Editor ed = prefs.edit();
+        for (int b = 0; b < BAND_COUNT; b++) {
+            writeBand(ed, b, 0);
+            setRowUi(bandRows[b], 0, true);
+        }
+        writeMasterGain(ed, 0);
+        writeCeiling(ed, 0);
         if (currentChannelMode == CHANNEL_MODE_LEFT) {
-            return KEY_SELECTED_PRESET_LEFT;
+            ed.putString(KEY_SELECTED_PRESET_LEFT, "Neutral");
         } else if (currentChannelMode == CHANNEL_MODE_RIGHT) {
-            return KEY_SELECTED_PRESET_RIGHT;
+            ed.putString(KEY_SELECTED_PRESET_RIGHT, "Neutral");
         } else {
-            return KEY_SELECTED_PRESET_BOTH;
+            ed.putString(KEY_SELECTED_PRESET_BOTH, "Neutral");
+            ed.putString(KEY_SELECTED_PRESET_LEFT, "Neutral");
+            ed.putString(KEY_SELECTED_PRESET_RIGHT, "Neutral");
+        }
+        ed.commit();
+        setRowUi(gainRow, 0, true);
+        setRowUi(thresholdRow, 0, true);
+        textSelectedPreset.setText("Neutral");
+        applyAndEnsureBackgroundService();
+    }
+
+    private void writeBand(SharedPreferences.Editor ed, int b, int v) {
+        if (currentChannelMode == CHANNEL_MODE_LEFT) ed.putInt(BAND_KEYS_LEFT[b], v);
+        else if (currentChannelMode == CHANNEL_MODE_RIGHT) ed.putInt(BAND_KEYS_RIGHT[b], v);
+        else {
+            ed.putInt(BAND_KEYS[b], v);
+            ed.putInt(BAND_KEYS_LEFT[b], v);
+            ed.putInt(BAND_KEYS_RIGHT[b], v);
         }
     }
 
-    private int getSavedBandForCurrentMode(int bandIndex) {
-        if (currentChannelMode == CHANNEL_MODE_LEFT) {
-            int fallback = prefs.getInt(BAND_KEYS[bandIndex], 0);
-            return clampDb(prefs.getInt(BAND_KEYS_LEFT[bandIndex], fallback));
-        } else if (currentChannelMode == CHANNEL_MODE_RIGHT) {
-            int fallback = prefs.getInt(BAND_KEYS[bandIndex], 0);
-            return clampDb(prefs.getInt(BAND_KEYS_RIGHT[bandIndex], fallback));
-        } else {
-            int left = prefs.getInt(BAND_KEYS_LEFT[bandIndex], prefs.getInt(BAND_KEYS[bandIndex], 0));
-            return clampDb(prefs.getInt(BAND_KEYS[bandIndex], left));
+    private void writeMasterGain(SharedPreferences.Editor ed, int v) {
+        if (currentChannelMode == CHANNEL_MODE_LEFT) ed.putInt(KEY_MASTER_GAIN_DB_LEFT, v);
+        else if (currentChannelMode == CHANNEL_MODE_RIGHT) ed.putInt(KEY_MASTER_GAIN_DB_RIGHT, v);
+        else {
+            ed.putInt(KEY_MASTER_GAIN_DB, v);
+            ed.putInt(KEY_MASTER_GAIN_DB_LEFT, v);
+            ed.putInt(KEY_MASTER_GAIN_DB_RIGHT, v);
         }
     }
 
-    private int getSavedMasterGainForCurrentMode() {
-        int fallback = clampDb(prefs.getInt(KEY_MASTER_GAIN_DB, 0));
-        if (currentChannelMode == CHANNEL_MODE_LEFT) {
-            return clampDb(prefs.getInt(KEY_MASTER_GAIN_DB_LEFT, fallback));
-        } else if (currentChannelMode == CHANNEL_MODE_RIGHT) {
-            return clampDb(prefs.getInt(KEY_MASTER_GAIN_DB_RIGHT, fallback));
-        } else {
-            int left = clampDb(prefs.getInt(KEY_MASTER_GAIN_DB_LEFT, fallback));
-            return clampDb(prefs.getInt(KEY_MASTER_GAIN_DB, left));
+    private void writeCeiling(SharedPreferences.Editor ed, int v) {
+        if (currentChannelMode == CHANNEL_MODE_LEFT) ed.putInt(KEY_CEILING_DB_LEFT, v);
+        else if (currentChannelMode == CHANNEL_MODE_RIGHT) ed.putInt(KEY_CEILING_DB_RIGHT, v);
+        else {
+            ed.putInt(KEY_CEILING_DB, v);
+            ed.putInt(KEY_CEILING_DB_LEFT, v);
+            ed.putInt(KEY_CEILING_DB_RIGHT, v);
         }
-    }
-
-    private int getSavedCeilingDbForCurrentMode() {
-        int fallback = clampCeilingDb(prefs.getInt(KEY_CEILING_DB, 0));
-        if (currentChannelMode == CHANNEL_MODE_LEFT) {
-            return clampCeilingDb(prefs.getInt(KEY_CEILING_DB_LEFT, fallback));
-        } else if (currentChannelMode == CHANNEL_MODE_RIGHT) {
-            return clampCeilingDb(prefs.getInt(KEY_CEILING_DB_RIGHT, fallback));
-        } else {
-            int left = clampCeilingDb(prefs.getInt(KEY_CEILING_DB_LEFT, fallback));
-            return clampCeilingDb(prefs.getInt(KEY_CEILING_DB, left));
-        }
-    }
-
-    private String formatDbText(int value) {
-        if (value > 0) {
-            return "+" + value;
-        }
-        return String.valueOf(value);
-    }
-
-    private void updatePillAppearance(LinearLayout pill, EditText edit, TextView unit, int value) {
-        boolean active = (value != 0);
-        pill.setBackgroundResource(active ? R.drawable.bg_pill_active : R.drawable.bg_pill);
-        int textColor = active ? 0xFFD9E2FF : 0xFF9EA3B5;
-        edit.setTextColor(textColor);
-        unit.setTextColor(textColor);
     }
 
     private void refreshUiForCurrentChannel() {
-        String presetKey = getPresetKeyForCurrentMode();
-        String fallbackPreset = prefs.getString(KEY_SELECTED_PRESET_BOTH, "Neutral");
-        String savedPreset = prefs.getString(presetKey, fallbackPreset);
-        textSelectedPreset.setText(savedPreset);
+        String pKey = (currentChannelMode == CHANNEL_MODE_LEFT) ? KEY_SELECTED_PRESET_LEFT
+                : (currentChannelMode == CHANNEL_MODE_RIGHT) ? KEY_SELECTED_PRESET_RIGHT : KEY_SELECTED_PRESET_BOTH;
+        textSelectedPreset.setText(prefs.getString(pKey, prefs.getString(KEY_SELECTED_PRESET_BOTH, "Neutral")));
 
-        int masterGain = getSavedMasterGainForCurrentMode();
-        isUpdatingMasterGain = true;
-        sliderMasterGain.setValue(masterGain);
-        String masterText = formatDbText(masterGain);
-        editMasterGainDb.setText(masterText);
-        editMasterGainDb.setSelection(masterText.length());
-        updatePillAppearance(pillMasterGain, editMasterGainDb, unitMasterGain, masterGain);
-        isUpdatingMasterGain = false;
+        int mgFb = clampDb(prefs.getInt(KEY_MASTER_GAIN_DB, 0));
+        int mg = (currentChannelMode == CHANNEL_MODE_LEFT) ? clampDb(prefs.getInt(KEY_MASTER_GAIN_DB_LEFT, mgFb))
+                : (currentChannelMode == CHANNEL_MODE_RIGHT) ? clampDb(prefs.getInt(KEY_MASTER_GAIN_DB_RIGHT, mgFb)) : mgFb;
+        setRowUi(gainRow, mg, true);
 
-        int ceilingDb = getSavedCeilingDbForCurrentMode();
-        isUpdatingCeiling = true;
-        sliderCeiling.setValue(ceilingDb);
-        String ceilingText = formatDbText(ceilingDb);
-        editCeilingDb.setText(ceilingText);
-        editCeilingDb.setSelection(ceilingText.length());
-        updatePillAppearance(pillCeiling, editCeilingDb, unitCeiling, ceilingDb);
-        isUpdatingCeiling = false;
+        int cdFb = clampCeilingDb(prefs.getInt(KEY_CEILING_DB, 0));
+        int cd = (currentChannelMode == CHANNEL_MODE_LEFT) ? clampCeilingDb(prefs.getInt(KEY_CEILING_DB_LEFT, cdFb))
+                : (currentChannelMode == CHANNEL_MODE_RIGHT) ? clampCeilingDb(prefs.getInt(KEY_CEILING_DB_RIGHT, cdFb)) : cdFb;
+        setRowUi(thresholdRow, cd, true);
 
         for (int b = 0; b < BAND_COUNT; b++) {
-            int savedVal = getSavedBandForCurrentMode(b);
-            isUpdatingBand[b] = true;
-            seekBars[b].setValue(savedVal);
-            String text = formatDbText(savedVal);
-            editTexts[b].setText(text);
-            editTexts[b].setSelection(text.length());
-            updatePillAppearance(pillBands[b], editTexts[b], unitBands[b], savedVal);
-            isUpdatingBand[b] = false;
+            int fb = clampDb(prefs.getInt(BAND_KEYS[b], 0));
+            int val = (currentChannelMode == CHANNEL_MODE_LEFT) ? clampDb(prefs.getInt(BAND_KEYS_LEFT[b], fb))
+                    : (currentChannelMode == CHANNEL_MODE_RIGHT) ? clampDb(prefs.getInt(BAND_KEYS_RIGHT[b], fb)) : fb;
+            setRowUi(bandRows[b], val, true);
         }
+    }
+
+    private void ensureChannelPrefsInitialized() {
+        SharedPreferences.Editor ed = prefs.edit();
+        boolean changed = false;
+        for (int b = 0; b < BAND_COUNT; b++) {
+            int base = clampDb(prefs.getInt(BAND_KEYS[b], 0));
+            if (!prefs.contains(BAND_KEYS_LEFT[b])) { ed.putInt(BAND_KEYS_LEFT[b], base); changed = true; }
+            if (!prefs.contains(BAND_KEYS_RIGHT[b])) { ed.putInt(BAND_KEYS_RIGHT[b], base); changed = true; }
+        }
+        int mg = clampDb(prefs.getInt(KEY_MASTER_GAIN_DB, 0));
+        if (!prefs.contains(KEY_MASTER_GAIN_DB_LEFT)) { ed.putInt(KEY_MASTER_GAIN_DB_LEFT, mg); changed = true; }
+        if (!prefs.contains(KEY_MASTER_GAIN_DB_RIGHT)) { ed.putInt(KEY_MASTER_GAIN_DB_RIGHT, mg); changed = true; }
+        int cd = clampCeilingDb(prefs.getInt(KEY_CEILING_DB, 0));
+        if (!prefs.contains(KEY_CEILING_DB_LEFT)) { ed.putInt(KEY_CEILING_DB_LEFT, cd); changed = true; }
+        if (!prefs.contains(KEY_CEILING_DB_RIGHT)) { ed.putInt(KEY_CEILING_DB_RIGHT, cd); changed = true; }
+        if (changed) ed.apply();
     }
 
     private void requestBatteryOptimizationExemptionIfNeeded() {
@@ -408,121 +558,12 @@ public class MainActivity extends Activity {
             try {
                 PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
                 if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
-                    Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
-                    intent.setData(Uri.parse("package:" + getPackageName()));
-                    startActivity(intent);
+                    Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                    i.setData(Uri.parse("package:" + getPackageName()));
+                    startActivity(i);
                 }
             } catch (Exception ignored) {}
         }
-    }
-
-    private void setupResetControl() {
-        btnResetGains.setOnClickListener(v -> {
-            SharedPreferences.Editor editor = prefs.edit();
-            for (int b = 0; b < BAND_COUNT; b++) {
-                if (currentChannelMode == CHANNEL_MODE_LEFT) {
-                    editor.putInt(BAND_KEYS_LEFT[b], 0);
-                } else if (currentChannelMode == CHANNEL_MODE_RIGHT) {
-                    editor.putInt(BAND_KEYS_RIGHT[b], 0);
-                } else {
-                    editor.putInt(BAND_KEYS[b], 0);
-                    editor.putInt(BAND_KEYS_LEFT[b], 0);
-                    editor.putInt(BAND_KEYS_RIGHT[b], 0);
-                }
-                isUpdatingBand[b] = true;
-                seekBars[b].setValue(0);
-                editTexts[b].setText("0");
-                editTexts[b].setSelection(1);
-                updatePillAppearance(pillBands[b], editTexts[b], unitBands[b], 0);
-                isUpdatingBand[b] = false;
-            }
-
-            if (currentChannelMode == CHANNEL_MODE_LEFT) {
-                editor.putInt(KEY_MASTER_GAIN_DB_LEFT, 0);
-                editor.putInt(KEY_CEILING_DB_LEFT, 0);
-                editor.putString(KEY_SELECTED_PRESET_LEFT, "Neutral");
-            } else if (currentChannelMode == CHANNEL_MODE_RIGHT) {
-                editor.putInt(KEY_MASTER_GAIN_DB_RIGHT, 0);
-                editor.putInt(KEY_CEILING_DB_RIGHT, 0);
-                editor.putString(KEY_SELECTED_PRESET_RIGHT, "Neutral");
-            } else {
-                editor.putInt(KEY_MASTER_GAIN_DB, 0);
-                editor.putInt(KEY_MASTER_GAIN_DB_LEFT, 0);
-                editor.putInt(KEY_MASTER_GAIN_DB_RIGHT, 0);
-                editor.putInt(KEY_CEILING_DB, 0);
-                editor.putInt(KEY_CEILING_DB_LEFT, 0);
-                editor.putInt(KEY_CEILING_DB_RIGHT, 0);
-                editor.putString(KEY_SELECTED_PRESET_BOTH, "Neutral");
-                editor.putString(KEY_SELECTED_PRESET_LEFT, "Neutral");
-                editor.putString(KEY_SELECTED_PRESET_RIGHT, "Neutral");
-            }
-            editor.apply();
-
-            isUpdatingMasterGain = true;
-            sliderMasterGain.setValue(0);
-            editMasterGainDb.setText("0");
-            editMasterGainDb.setSelection(1);
-            updatePillAppearance(pillMasterGain, editMasterGainDb, unitMasterGain, 0);
-            isUpdatingMasterGain = false;
-
-            isUpdatingCeiling = true;
-            sliderCeiling.setValue(0);
-            editCeilingDb.setText("0");
-            editCeilingDb.setSelection(1);
-            updatePillAppearance(pillCeiling, editCeilingDb, unitCeiling, 0);
-            isUpdatingCeiling = false;
-
-            textSelectedPreset.setText("Neutral");
-            applyAndEnsureBackgroundService();
-        });
-    }
-
-    private void saveAndApplyBand(int bandIndex, int dbValue) {
-        int clamped = clampDb(dbValue);
-        SharedPreferences.Editor editor = prefs.edit();
-        if (currentChannelMode == CHANNEL_MODE_LEFT) {
-            editor.putInt(BAND_KEYS_LEFT[bandIndex], clamped);
-        } else if (currentChannelMode == CHANNEL_MODE_RIGHT) {
-            editor.putInt(BAND_KEYS_RIGHT[bandIndex], clamped);
-        } else {
-            editor.putInt(BAND_KEYS[bandIndex], clamped);
-            editor.putInt(BAND_KEYS_LEFT[bandIndex], clamped);
-            editor.putInt(BAND_KEYS_RIGHT[bandIndex], clamped);
-        }
-        editor.apply();
-        applyAndEnsureBackgroundService();
-    }
-
-    private void saveAndApplyMasterGain(int dbValue) {
-        int clamped = clampDb(dbValue);
-        SharedPreferences.Editor editor = prefs.edit();
-        if (currentChannelMode == CHANNEL_MODE_LEFT) {
-            editor.putInt(KEY_MASTER_GAIN_DB_LEFT, clamped);
-        } else if (currentChannelMode == CHANNEL_MODE_RIGHT) {
-            editor.putInt(KEY_MASTER_GAIN_DB_RIGHT, clamped);
-        } else {
-            editor.putInt(KEY_MASTER_GAIN_DB, clamped);
-            editor.putInt(KEY_MASTER_GAIN_DB_LEFT, clamped);
-            editor.putInt(KEY_MASTER_GAIN_DB_RIGHT, clamped);
-        }
-        editor.apply();
-        applyAndEnsureBackgroundService();
-    }
-
-    private void saveAndApplyCeilingDb(int dbValue) {
-        int clamped = clampCeilingDb(dbValue);
-        SharedPreferences.Editor editor = prefs.edit();
-        if (currentChannelMode == CHANNEL_MODE_LEFT) {
-            editor.putInt(KEY_CEILING_DB_LEFT, clamped);
-        } else if (currentChannelMode == CHANNEL_MODE_RIGHT) {
-            editor.putInt(KEY_CEILING_DB_RIGHT, clamped);
-        } else {
-            editor.putInt(KEY_CEILING_DB, clamped);
-            editor.putInt(KEY_CEILING_DB_LEFT, clamped);
-            editor.putInt(KEY_CEILING_DB_RIGHT, clamped);
-        }
-        editor.apply();
-        applyAndEnsureBackgroundService();
     }
 
     private void applyAndEnsureBackgroundService() {
@@ -530,230 +571,15 @@ public class MainActivity extends Activity {
         ToneControlService.startOrUpdateService(this, null);
     }
 
-    private void setupMasterGainControls() {
-        sliderMasterGain.setOnValueChangeListener((value, fromUser) -> {
-            if (isUpdatingMasterGain || !fromUser) return;
-            int dbValue = clampDb(value);
-            saveAndApplyMasterGain(dbValue);
-            isUpdatingMasterGain = true;
-            String text = formatDbText(dbValue);
-            editMasterGainDb.setText(text);
-            editMasterGainDb.setSelection(text.length());
-            updatePillAppearance(pillMasterGain, editMasterGainDb, unitMasterGain, dbValue);
-            isUpdatingMasterGain = false;
-        });
+    private static String formatDb(int v) { return v > 0 ? "+" + v : String.valueOf(v); }
 
-        editMasterGainDb.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {}
-
-            @Override
-            public void afterTextChanged(Editable s) {
-                if (isUpdatingMasterGain) return;
-                Integer parsed = parseDbInput(s.toString());
-                if (parsed != null) {
-                    int clamped = clampDb(parsed);
-                    isUpdatingMasterGain = true;
-                    sliderMasterGain.setValue(clamped);
-                    if (clamped != parsed) {
-                        String clampedText = formatDbText(clamped);
-                        editMasterGainDb.setText(clampedText);
-                        editMasterGainDb.setSelection(clampedText.length());
-                    }
-                    updatePillAppearance(pillMasterGain, editMasterGainDb, unitMasterGain, clamped);
-                    saveAndApplyMasterGain(clamped);
-                    isUpdatingMasterGain = false;
-                }
-            }
-        });
-
-        editMasterGainDb.setOnEditorActionListener((TextView v, int actionId, KeyEvent event) -> {
-            if (actionId == EditorInfo.IME_ACTION_DONE) {
-                normalizeMasterGainInputField();
-                editMasterGainDb.clearFocus();
-            }
-            return false;
-        });
-
-        editMasterGainDb.setOnFocusChangeListener((v, hasFocus) -> {
-            if (!hasFocus) {
-                normalizeMasterGainInputField();
-            }
-        });
+    private static Integer parseDbInput(String raw) {
+        String s = raw.trim();
+        if (s.isEmpty() || s.equals("-") || s.equals("+")) return null;
+        try { return Integer.parseInt(s); } catch (NumberFormatException e) { return null; }
     }
 
-    private void setupCeilingControls() {
-        sliderCeiling.setOnValueChangeListener((value, fromUser) -> {
-            if (isUpdatingCeiling || !fromUser) return;
-            int dbValue = clampCeilingDb(value);
-            saveAndApplyCeilingDb(dbValue);
-            isUpdatingCeiling = true;
-            String text = formatDbText(dbValue);
-            editCeilingDb.setText(text);
-            editCeilingDb.setSelection(text.length());
-            updatePillAppearance(pillCeiling, editCeilingDb, unitCeiling, dbValue);
-            isUpdatingCeiling = false;
-        });
+    public static int clampDb(int v) { return Math.max(MIN_DB, Math.min(MAX_DB, v)); }
 
-        editCeilingDb.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {}
-
-            @Override
-            public void afterTextChanged(Editable s) {
-                if (isUpdatingCeiling) return;
-                Integer parsed = parseDbInput(s.toString());
-                if (parsed != null) {
-                    int clamped = clampCeilingDb(parsed);
-                    isUpdatingCeiling = true;
-                    sliderCeiling.setValue(clamped);
-                    if (clamped != parsed) {
-                        String clampedText = formatDbText(clamped);
-                        editCeilingDb.setText(clampedText);
-                        editCeilingDb.setSelection(clampedText.length());
-                    }
-                    updatePillAppearance(pillCeiling, editCeilingDb, unitCeiling, clamped);
-                    saveAndApplyCeilingDb(clamped);
-                    isUpdatingCeiling = false;
-                }
-            }
-        });
-
-        editCeilingDb.setOnEditorActionListener((TextView v, int actionId, KeyEvent event) -> {
-            if (actionId == EditorInfo.IME_ACTION_DONE) {
-                normalizeCeilingInputField();
-                editCeilingDb.clearFocus();
-            }
-            return false;
-        });
-
-        editCeilingDb.setOnFocusChangeListener((v, hasFocus) -> {
-            if (!hasFocus) {
-                normalizeCeilingInputField();
-            }
-        });
-    }
-
-    private void setupBandControls() {
-        for (int b = 0; b < BAND_COUNT; b++) {
-            final int index = b;
-            seekBars[index].setOnValueChangeListener((value, fromUser) -> {
-                if (isUpdatingBand[index] || !fromUser) return;
-                int dbValue = clampDb(value);
-                saveAndApplyBand(index, dbValue);
-                isUpdatingBand[index] = true;
-                String text = formatDbText(dbValue);
-                editTexts[index].setText(text);
-                editTexts[index].setSelection(text.length());
-                updatePillAppearance(pillBands[index], editTexts[index], unitBands[index], dbValue);
-                isUpdatingBand[index] = false;
-            });
-
-            editTexts[index].addTextChangedListener(new TextWatcher() {
-                @Override
-                public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-
-                @Override
-                public void onTextChanged(CharSequence s, int start, int before, int count) {}
-
-                @Override
-                public void afterTextChanged(Editable s) {
-                    if (isUpdatingBand[index]) return;
-                    Integer parsed = parseDbInput(s.toString());
-                    if (parsed != null) {
-                        int clamped = clampDb(parsed);
-                        isUpdatingBand[index] = true;
-                        seekBars[index].setValue(clamped);
-                        if (clamped != parsed) {
-                            String clampedText = formatDbText(clamped);
-                            editTexts[index].setText(clampedText);
-                            editTexts[index].setSelection(clampedText.length());
-                        }
-                        updatePillAppearance(pillBands[index], editTexts[index], unitBands[index], clamped);
-                        saveAndApplyBand(index, clamped);
-                        isUpdatingBand[index] = false;
-                    }
-                }
-            });
-
-            editTexts[index].setOnEditorActionListener((TextView v, int actionId, KeyEvent event) -> {
-                if (actionId == EditorInfo.IME_ACTION_DONE) {
-                    normalizeInputField(index);
-                    editTexts[index].clearFocus();
-                }
-                return false;
-            });
-
-            editTexts[index].setOnFocusChangeListener((v, hasFocus) -> {
-                if (!hasFocus) {
-                    normalizeInputField(index);
-                }
-            });
-        }
-    }
-
-    private void normalizeInputField(int index) {
-        Integer parsed = parseDbInput(editTexts[index].getText().toString());
-        int dbValue = (parsed != null) ? clampDb(parsed) : clampDb(seekBars[index].getValue());
-        isUpdatingBand[index] = true;
-        seekBars[index].setValue(dbValue);
-        String formatted = formatDbText(dbValue);
-        editTexts[index].setText(formatted);
-        editTexts[index].setSelection(formatted.length());
-        updatePillAppearance(pillBands[index], editTexts[index], unitBands[index], dbValue);
-        isUpdatingBand[index] = false;
-        saveAndApplyBand(index, dbValue);
-    }
-
-    private void normalizeMasterGainInputField() {
-        Integer parsed = parseDbInput(editMasterGainDb.getText().toString());
-        int dbValue = (parsed != null) ? clampDb(parsed) : clampDb(sliderMasterGain.getValue());
-        isUpdatingMasterGain = true;
-        sliderMasterGain.setValue(dbValue);
-        String formatted = formatDbText(dbValue);
-        editMasterGainDb.setText(formatted);
-        editMasterGainDb.setSelection(formatted.length());
-        updatePillAppearance(pillMasterGain, editMasterGainDb, unitMasterGain, dbValue);
-        isUpdatingMasterGain = false;
-        saveAndApplyMasterGain(dbValue);
-    }
-
-    private void normalizeCeilingInputField() {
-        Integer parsed = parseDbInput(editCeilingDb.getText().toString());
-        int dbValue = (parsed != null) ? clampCeilingDb(parsed) : clampCeilingDb(sliderCeiling.getValue());
-        isUpdatingCeiling = true;
-        sliderCeiling.setValue(dbValue);
-        String formatted = formatDbText(dbValue);
-        editCeilingDb.setText(formatted);
-        editCeilingDb.setSelection(formatted.length());
-        updatePillAppearance(pillCeiling, editCeilingDb, unitCeiling, dbValue);
-        isUpdatingCeiling = false;
-        saveAndApplyCeilingDb(dbValue);
-    }
-
-    private Integer parseDbInput(String raw) {
-        String trimmed = raw.trim();
-        if (trimmed.isEmpty() || trimmed.equals("-") || trimmed.equals("+")) {
-            return null;
-        }
-        try {
-            return Integer.parseInt(trimmed);
-        } catch (NumberFormatException e) {
-            return null;
-        }
-    }
-
-    public static int clampDb(int value) {
-        return Math.max(MIN_DB, Math.min(MAX_DB, value));
-    }
-
-    public static int clampCeilingDb(int value) {
-        return Math.max(MIN_CEILING_DB, Math.min(MAX_CEILING_DB, value));
-    }
+    public static int clampCeilingDb(int v) { return Math.max(MIN_CEILING_DB, Math.min(MAX_CEILING_DB, v)); }
 }
