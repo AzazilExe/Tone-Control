@@ -428,6 +428,8 @@ public class PresetActivity extends Activity {
 
         Button btnOk = new Button(this);
         btnOk.setText("OK");
+        btnOk.setSingleLine(true);
+        btnOk.setMinWidth(Ui.dp(this, 68));
         btnOk.setAllCaps(false);
         btnOk.setTextSize(14f);
         btnOk.setPadding(Ui.dp(this, 20), 0, Ui.dp(this, 20), 0);
@@ -443,6 +445,7 @@ public class PresetActivity extends Activity {
             btnOk.setTextColor(ok ? Ui.BG_SCREEN : 0xFF6C707D);
             boolean showLbl = edit.hasFocus() || !edit.getText().toString().isEmpty();
             flLbl.setVisibility(showLbl ? View.VISIBLE : View.GONE);
+            edit.setHint(showLbl ? "" : "Preset name");
             box.setBackground(Ui.outline(this, edit.hasFocus() ? Ui.ACCENT : 0xFF7A7E8C, edit.hasFocus() ? 1.8f : 1.5f, 6));
             flLbl.setTextColor(edit.hasFocus() ? Ui.ACCENT : Ui.TEXT_SEC);
         };
@@ -476,8 +479,11 @@ public class PresetActivity extends Activity {
         });
 
         dlg.setContentView(root);
-        if (dlg.getWindow() != null) dlg.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         dlg.show();
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            dlg.getWindow().setLayout(Ui.dp(this, 320), ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
     }
 
     private void createPreset(String name) {
