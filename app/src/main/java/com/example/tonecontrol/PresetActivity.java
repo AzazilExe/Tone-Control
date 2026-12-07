@@ -22,7 +22,6 @@ import android.widget.LinearLayout;
 import android.widget.PopupWindow;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -260,11 +259,7 @@ public class PresetActivity extends Activity {
                 row.addView(more, Ui.lp(Ui.dp(this, 36), Ui.dp(this, 36)));
             }
 
-            row.setOnClickListener(v -> {
-                boolean same = t.name.equals(getSelectedName());
-                applyTemplate(t);
-                if (same) Toast.makeText(this, "Reset to " + t.name + " default", Toast.LENGTH_SHORT).show();
-            });
+            row.setOnClickListener(v -> applyTemplate(t));
             listContainer.addView(row, rLp);
         }
     }
@@ -320,6 +315,7 @@ public class PresetActivity extends Activity {
         popup.setOutsideTouchable(true);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) popup.setElevation(12f);
 
+        menu.addView(makeMenuRow(Ui.IC_CHECK, "Overwrite preset", Ui.TEXT_PRI, () -> { popup.dismiss(); overwritePreset(t); }));
         menu.addView(makeMenuRow(Ui.IC_EDIT, "Rename preset", Ui.TEXT_PRI, () -> { popup.dismiss(); showNameDialog(t); }));
         menu.addView(makeMenuRow(Ui.IC_DELETE, "Delete preset", Ui.TEXT_DANGER, () -> {
             popup.dismiss();
@@ -484,6 +480,11 @@ public class PresetActivity extends Activity {
             dlg.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             dlg.getWindow().setLayout(Ui.dp(this, 320), ViewGroup.LayoutParams.WRAP_CONTENT);
         }
+    }
+
+    private void overwritePreset(ToneTemplate target) {
+        if (target == null || target.builtIn) return;
+        createPreset(target.name);
     }
 
     private void createPreset(String name) {

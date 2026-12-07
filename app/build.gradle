@@ -8,7 +8,7 @@ android {
 
     defaultConfig {
         applicationId "com.example.tonecontrol"
-        minSdk 26
+        minSdk 21
         targetSdk 34
         versionCode 10
         versionName "2.0"
