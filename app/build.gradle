@@ -1,0 +1,48 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.example.tonecontrol'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.example.tonecontrol"
+        minSdk 21
+        targetSdk 34
+        versionCode 10
+        versionName "2.0"
+    }
+
+    buildFeatures {
+        aidl false
+        buildConfig false
+        renderScript false
+        resValues false
+        shaders false
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            crunchPngs false
+            signingConfig signingConfigs.debug
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    packaging {
+        resources {
+            excludes += ['META-INF/**', 'kotlin/**', '**/*.kotlin_metadata', 'DebugProbesKt.bin']
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+}
