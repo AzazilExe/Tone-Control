@@ -23,11 +23,13 @@ import android.os.IBinder;
 import android.os.SystemClock;
 import android.util.SparseArray;
 
+import java.util.Arrays;
+
 public class ToneControlService extends Service {
 
-    private static final String CHANNEL_ID = "tone_control_engine_channel";
+    private static final String CHANNEL_ID = "tc_ch";
     private static final int NOTIFICATION_ID = 1001;
-    public static final String EXTRA_FORWARDED_ACTION = "extra_forwarded_action";
+    public static final String EXTRA_FORWARDED_ACTION = "a";
 
     private static final int STEREO_CHANNELS = 2;
     private static final int CHANNEL_LEFT_INDEX = 0;
@@ -41,9 +43,11 @@ public class ToneControlService extends Service {
     private static final int GAIN_OFFSET_DB = 16;  // UI -16 -> 0 dB
     private static final int BAND_OFFSET_DB = -16; // UI 0 -> -16 dB
 
-    private static final SparseArray<DynamicsProcessing> dpSessions = new SparseArray<>();
-    private static final SparseArray<Equalizer> eqSessions = new SparseArray<>();
+    private static final SparseArray<DynamicsProcessing> dpSessions = new SparseArray<>(1);
+    private static final SparseArray<Equalizer> eqSessions = new SparseArray<>(0);
     private static final byte[] stateBuf = new byte[14];
+    private static final byte[] lastAppliedBuf = new byte[14];
+    private static boolean hasApplied = false;
 
     private BroadcastReceiver dynamicAudioReceiver;
     private AudioTrack silentTrack;
@@ -80,7 +84,7 @@ public class ToneControlService extends Service {
         startSilentKeepAliveTrack();
         registerDynamicAudioSessionReceiver();
         ensureSessionInitialized(0);
-        applyFromStorage(this);
+        applyFromStorage(this, true);
     }
 
     @Override
@@ -91,22 +95,26 @@ public class ToneControlService extends Service {
         if (silentTrack == null) {
             startSilentKeepAliveTrack();
         }
+        boolean force = false;
         if (intent != null) {
             String action = intent.getStringExtra(EXTRA_FORWARDED_ACTION);
             int sessionId = intent.getIntExtra(AudioEffect.EXTRA_AUDIO_SESSION, 0);
             if (AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION.equals(action) && sessionId != 0) {
                 ensureSessionInitialized(sessionId);
+                force = true;
             } else if (AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION.equals(action) && sessionId != 0) {
                 releaseSession(sessionId);
             }
         }
-        applyFromStorage(this);
+        applyFromStorage(this, force);
         return START_STICKY;
     }
 
     private void startSilentKeepAliveTrack() {
         try {
-            int sampleRate = 8000;
+            // Native output rate avoids continuous AudioFlinger resampling CPU overhead
+            int sampleRate = AudioTrack.getNativeOutputSampleRate(AudioManager.STREAM_MUSIC);
+            if (sampleRate < 8000) sampleRate = 8000;
             int minBytes = AudioTrack.getMinBufferSize(
                     sampleRate,
                     AudioFormat.CHANNEL_OUT_MONO,
@@ -116,19 +124,19 @@ public class ToneControlService extends Service {
             if ((bufBytes & 1) != 0) bufBytes++;
             byte[] silence = new byte[bufBytes];
 
-            AudioAttributes attrs = new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build();
-
-            AudioFormat fmt = new AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(sampleRate)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .build();
-
             AudioTrack track;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                AudioAttributes attrs = new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build();
+
+                AudioFormat fmt = new AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build();
+
                 track = new AudioTrack.Builder()
                         .setAudioAttributes(attrs)
                         .setAudioFormat(fmt)
@@ -229,7 +237,7 @@ public class ToneControlService extends Service {
                 int sessionId = intent.getIntExtra(AudioEffect.EXTRA_AUDIO_SESSION, 0);
                 if (AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION.equals(action) && sessionId != 0) {
                     ensureSessionInitialized(sessionId);
-                    applyFromStorage(context);
+                    applyFromStorage(context, true);
                 } else if (AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION.equals(action) && sessionId != 0) {
                     releaseSession(sessionId);
                 }
@@ -291,9 +299,14 @@ public class ToneControlService extends Service {
         }
     }
 
-    public static synchronized void applyFromStorage(Context context) {
+    public static synchronized void applyFromStorage(Context context, boolean force) {
         ensureSessionInitialized(0);
         ToneConfig.load(context, stateBuf);
+        if (!force && hasApplied && Arrays.equals(stateBuf, lastAppliedBuf)) {
+            return;
+        }
+        System.arraycopy(stateBuf, 0, lastAppliedBuf, 0, 14);
+        hasApplied = true;
         applyToneToAllSessions(stateBuf);
     }
 
@@ -379,7 +392,7 @@ public class ToneControlService extends Service {
     @Override
     public void onTaskRemoved(Intent rootIntent) {
         super.onTaskRemoved(rootIntent);
-        applyFromStorage(this);
+        applyFromStorage(this, false);
         scheduleRestart();
     }
 
@@ -390,6 +403,7 @@ public class ToneControlService extends Service {
             try { unregisterReceiver(dynamicAudioReceiver); } catch (Exception ignored) {}
             dynamicAudioReceiver = null;
         }
+        hasApplied = false;
         scheduleRestart();
         super.onDestroy();
     }
@@ -407,7 +421,7 @@ public class ToneControlService extends Service {
                     : PendingIntent.getService(getApplicationContext(), 1, restartIntent, flags);
             AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
             if (am != null) {
-                am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 500, pi);
+                am.set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + 500, pi);
             }
         } catch (Exception ignored) {}
     }
