@@ -40,8 +40,8 @@ public class ToneControlService extends Service {
     private static final float MBC_LIMIT_RATIO = 20.0f;
     private static final float MBC_BYPASS_RATIO = 1.0f;
 
-    private static final int GAIN_OFFSET_DB = 16;  // UI -16 -> 0 dB
-    private static final int BAND_OFFSET_DB = -16; // UI 0 -> -16 dB
+    private static final int GAIN_OFFSET_DB = 100;  // +100 dB offset
+    private static final int BAND_OFFSET_DB = -100; // -100 dB offset
 
     private static final SparseArray<DynamicsProcessing> dpSessions = new SparseArray<>(1);
     private static final SparseArray<Equalizer> eqSessions = new SparseArray<>(0);
