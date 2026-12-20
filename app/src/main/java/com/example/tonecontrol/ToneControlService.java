@@ -89,9 +89,33 @@ public class ToneControlService extends Service {
     }
 
     private void applyBackgroundLowestPriority() {
+        // Lower all native/Java thread TIDs belonging to this process (no su/external binary)
+        try {
+            String[] tids = new java.io.File("/proc/self/task").list();
+            if (tids != null) {
+                for (String s : tids) {
+                    try {
+                        int tid = Integer.parseInt(s);
+                        android.os.Process.setThreadPriority(tid, android.os.Process.THREAD_PRIORITY_LOWEST);
+                    } catch (Exception ignored) {}
+                }
+            }
+        } catch (Exception ignored) {}
         try {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_LOWEST);
-            Thread.currentThread().setPriority(Thread.MIN_PRIORITY);
+            ThreadGroup g = Thread.currentThread().getThreadGroup();
+            while (g != null && g.getParent() != null) {
+                g = g.getParent();
+            }
+            if (g != null) {
+                Thread[] arr = new Thread[g.activeCount() + 8];
+                int n = g.enumerate(arr, true);
+                for (int i = 0; i < n; i++) {
+                    if (arr[i] != null) {
+                        try { arr[i].setPriority(Thread.MIN_PRIORITY); } catch (Exception ignored) {}
+                    }
+                }
+            }
         } catch (Exception ignored) {}
     }
 
@@ -115,6 +139,7 @@ public class ToneControlService extends Service {
             }
         }
         applyFromStorage(this, force);
+        applyBackgroundLowestPriority();
         return START_STICKY;
     }
 

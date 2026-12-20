@@ -104,7 +104,11 @@ public class MainActivity extends Activity {
     protected void onStop() {
         super.onStop();
         if (!openingPresets && !isChangingConfigurations()) {
-            finishAffinity();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                finishAndRemoveTask();
+            } else {
+                finishAffinity();
+            }
             android.os.Process.killProcess(android.os.Process.myPid());
         }
     }

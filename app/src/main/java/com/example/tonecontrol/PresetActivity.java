@@ -69,6 +69,27 @@ public class PresetActivity extends Activity {
     private int mode;
     private final List<ToneTemplate> templates = new ArrayList<>();
     private LinearLayout listContainer;
+    private boolean finishingToMain = false;
+
+    @Override
+    public void finish() {
+        finishingToMain = true;
+        super.finish();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (!finishingToMain && !isChangingConfigurations()) {
+            finishingToMain = true;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                finishAndRemoveTask();
+            } else {
+                finishAffinity();
+            }
+            android.os.Process.killProcess(android.os.Process.myPid());
+        }
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
