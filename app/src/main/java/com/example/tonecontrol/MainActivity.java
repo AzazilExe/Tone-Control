@@ -78,10 +78,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setStatusBarColor(Ui.BG_SCREEN);
-            getWindow().setNavigationBarColor(Ui.BG_SCREEN);
-        }
+        getWindow().setStatusBarColor(Ui.BG_SCREEN);
+        getWindow().setNavigationBarColor(Ui.BG_SCREEN);
 
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         ensureChannelPrefsInitialized();
@@ -104,29 +102,12 @@ public class MainActivity extends Activity {
     protected void onStop() {
         super.onStop();
         if (!openingPresets && !isChangingConfigurations()) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                finishAndRemoveTask();
-            } else {
-                finishAffinity();
-            }
+            finishAndRemoveTask();
             android.os.Process.killProcess(android.os.Process.myPid());
         }
     }
 
-    @Override
-    public void onTrimMemory(int level) {
-        super.onTrimMemory(level);
-    }
 
-    @Override
-    protected void onDestroy() {
-        btnChannelL = null;
-        btnChannelLR = null;
-        btnChannelR = null;
-        textSelectedPreset = null;
-        for (int i = 0; i < BAND_COUNT; i++) bandRows[i] = null;
-        super.onDestroy();
-    }
 
     @Override
     protected void onPause() {

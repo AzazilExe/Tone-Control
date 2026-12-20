@@ -82,11 +82,7 @@ public class PresetActivity extends Activity {
         super.onStop();
         if (!finishingToMain && !isChangingConfigurations()) {
             finishingToMain = true;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                finishAndRemoveTask();
-            } else {
-                finishAffinity();
-            }
+            finishAndRemoveTask();
             android.os.Process.killProcess(android.os.Process.myPid());
         }
     }
@@ -94,10 +90,8 @@ public class PresetActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setStatusBarColor(Ui.BG_SCREEN);
-            getWindow().setNavigationBarColor(Ui.BG_SCREEN);
-        }
+        getWindow().setStatusBarColor(Ui.BG_SCREEN);
+        getWindow().setNavigationBarColor(Ui.BG_SCREEN);
 
         prefs = getSharedPreferences(MainActivity.PREFS_NAME, MODE_PRIVATE);
         mode = prefs.getInt(MainActivity.KEY_SELECTED_CHANNEL_MODE, MainActivity.CHANNEL_MODE_BOTH);
