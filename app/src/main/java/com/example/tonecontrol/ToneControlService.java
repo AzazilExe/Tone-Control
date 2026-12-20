@@ -85,6 +85,14 @@ public class ToneControlService extends Service {
         registerDynamicAudioSessionReceiver();
         ensureSessionInitialized(0);
         applyFromStorage(this, true);
+        applyBackgroundLowestPriority();
+    }
+
+    private void applyBackgroundLowestPriority() {
+        try {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_LOWEST);
+            Thread.currentThread().setPriority(Thread.MIN_PRIORITY);
+        } catch (Exception ignored) {}
     }
 
     @Override
