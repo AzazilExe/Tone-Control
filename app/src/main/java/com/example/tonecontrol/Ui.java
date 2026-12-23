@@ -42,6 +42,7 @@ final class Ui {
     static final int IC_ADD = 7;
     static final int IC_EDIT = 8;
     static final int IC_DELETE = 9;
+    static final int IC_SWAP = 10;
 
     static int dp(Context c, float v) {
         return Math.round(v * c.getResources().getDisplayMetrics().density);
@@ -177,6 +178,23 @@ final class Ui {
                     canvas.drawLine(9, 4, 15, 4, p);
                     canvas.drawLine(15, 4, 15, 6, p);
                     canvas.drawRect(7, 6, 17, 20, p);
+                } else if (type == IC_SWAP) {
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(2f);
+                    p.setStrokeCap(Paint.Cap.ROUND);
+                    p.setStrokeJoin(Paint.Join.ROUND);
+                    path.reset();
+                    path.moveTo(5, 9);
+                    path.lineTo(19, 9);
+                    path.moveTo(15, 5);
+                    path.lineTo(19, 9);
+                    path.lineTo(15, 13);
+                    path.moveTo(19, 15);
+                    path.lineTo(5, 15);
+                    path.moveTo(9, 11);
+                    path.lineTo(5, 15);
+                    path.lineTo(9, 19);
+                    canvas.drawPath(path, p);
                 }
                 canvas.restore();
             }

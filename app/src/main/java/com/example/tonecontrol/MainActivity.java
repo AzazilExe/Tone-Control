@@ -163,6 +163,17 @@ public class MainActivity extends Activity {
         chPill.addView(btnChannelLR);
         chPill.addView(btnChannelR);
         topBar.addView(chPill, Ui.lp(-2, Ui.dp(this, 44)));
+
+        ImageButton btnSwap = new ImageButton(this);
+        btnSwap.setBackground(Ui.oval(Ui.BG_CH_PILL));
+        btnSwap.setImageDrawable(Ui.icon(Ui.IC_SWAP, Ui.TEXT_PRI));
+        int p10 = Ui.dp(this, 10);
+        btnSwap.setPadding(p10, p10, p10, p10);
+        btnSwap.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        btnSwap.setOnClickListener(v -> swapLeftRight());
+        LinearLayout.LayoutParams swLp = Ui.lp(Ui.dp(this, 44), Ui.dp(this, 44));
+        swLp.setMarginStart(Ui.dp(this, 6));
+        topBar.addView(btnSwap, swLp);
         root.addView(topBar);
 
         // Scrollable content
@@ -466,6 +477,27 @@ public class MainActivity extends Activity {
             ed.putInt(KEY_CEILING_DB_LEFT, v);
             ed.putInt(KEY_CEILING_DB_RIGHT, v);
         }
+    }
+
+    private void swapLeftRight() {
+        SharedPreferences.Editor ed = prefs.edit();
+        int mgL = prefs.getInt(KEY_MASTER_GAIN_DB_LEFT, 0);
+        int mgR = prefs.getInt(KEY_MASTER_GAIN_DB_RIGHT, 0);
+        ed.putInt(KEY_MASTER_GAIN_DB_LEFT, mgR).putInt(KEY_MASTER_GAIN_DB_RIGHT, mgL);
+        int cdL = prefs.getInt(KEY_CEILING_DB_LEFT, 0);
+        int cdR = prefs.getInt(KEY_CEILING_DB_RIGHT, 0);
+        ed.putInt(KEY_CEILING_DB_LEFT, cdR).putInt(KEY_CEILING_DB_RIGHT, cdL);
+        for (int i = 0; i < BAND_COUNT; i++) {
+            int bL = prefs.getInt(BAND_KEYS_LEFT[i], 0);
+            int bR = prefs.getInt(BAND_KEYS_RIGHT[i], 0);
+            ed.putInt(BAND_KEYS_LEFT[i], bR).putInt(BAND_KEYS_RIGHT[i], bL);
+        }
+        String pL = prefs.getString(KEY_SELECTED_PRESET_LEFT, "Neutral");
+        String pR = prefs.getString(KEY_SELECTED_PRESET_RIGHT, "Neutral");
+        ed.putString(KEY_SELECTED_PRESET_LEFT, pR).putString(KEY_SELECTED_PRESET_RIGHT, pL);
+        ed.apply();
+        refreshUiForCurrentChannel();
+        applyAndEnsureBackgroundService();
     }
 
     private void refreshUiForCurrentChannel() {
