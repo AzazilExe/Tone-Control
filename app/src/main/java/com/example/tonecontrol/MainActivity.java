@@ -32,6 +32,7 @@ public class MainActivity extends Activity {
     public static final String KEY_SELECTED_PRESET_LEFT = "selected_preset_5band_name_l";
     public static final String KEY_SELECTED_PRESET_RIGHT = "selected_preset_5band_name_r";
     public static final String KEY_SELECTED_CHANNEL_MODE = "selected_channel_mode";
+    private static final String KEY_SWAP_ACTIVE = "swap_lr_active";
 
     public static final String KEY_MASTER_GAIN_DB = "master_gain_db";
     public static final String KEY_MASTER_GAIN_DB_LEFT = "master_gain_db_l";
@@ -69,6 +70,7 @@ public class MainActivity extends Activity {
     private int currentChannelMode = CHANNEL_MODE_BOTH;
     private boolean openingPresets = false;
     private TextView btnChannelL, btnChannelLR, btnChannelR;
+    private ImageButton btnSwap;
     private TextView textSelectedPreset;
 
     private final RowHolder gainRow = new RowHolder();
@@ -95,6 +97,7 @@ public class MainActivity extends Activity {
         openingPresets = false;
         currentChannelMode = prefs.getInt(KEY_SELECTED_CHANNEL_MODE, CHANNEL_MODE_BOTH);
         updateChannelChips();
+        updateSwapButton();
         refreshUiForCurrentChannel();
     }
 
@@ -164,9 +167,8 @@ public class MainActivity extends Activity {
         chPill.addView(btnChannelR);
         topBar.addView(chPill, Ui.lp(-2, Ui.dp(this, 44)));
 
-        ImageButton btnSwap = new ImageButton(this);
-        btnSwap.setBackground(Ui.oval(Ui.BG_CH_PILL));
-        btnSwap.setImageDrawable(Ui.icon(Ui.IC_SWAP, Ui.TEXT_PRI));
+        btnSwap = new ImageButton(this);
+        updateSwapButton();
         int p10 = Ui.dp(this, 10);
         btnSwap.setPadding(p10, p10, p10, p10);
         btnSwap.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
@@ -495,9 +497,18 @@ public class MainActivity extends Activity {
         String pL = prefs.getString(KEY_SELECTED_PRESET_LEFT, "Neutral");
         String pR = prefs.getString(KEY_SELECTED_PRESET_RIGHT, "Neutral");
         ed.putString(KEY_SELECTED_PRESET_LEFT, pR).putString(KEY_SELECTED_PRESET_RIGHT, pL);
+        ed.putBoolean(KEY_SWAP_ACTIVE, !prefs.getBoolean(KEY_SWAP_ACTIVE, false));
         ed.apply();
+        updateSwapButton();
         refreshUiForCurrentChannel();
         applyAndEnsureBackgroundService();
+    }
+
+    private void updateSwapButton() {
+        if (btnSwap == null) return;
+        boolean on = prefs.getBoolean(KEY_SWAP_ACTIVE, false);
+        btnSwap.setBackground(Ui.oval(on ? Ui.ACCENT : Ui.BG_CH_PILL));
+        btnSwap.setImageDrawable(Ui.icon(Ui.IC_SWAP, on ? Ui.CH_DARK : Ui.TEXT_CH_OFF));
     }
 
     private void refreshUiForCurrentChannel() {
